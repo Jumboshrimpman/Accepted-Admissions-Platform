@@ -64,7 +64,8 @@ export function TutorQuizBuilder({
   const [examFamily, setExamFamily] = useState<"" | "sat" | "psat">("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(true);
+  const [shownCount, setShownCount] = useState(8);
 
   const bank = useQuery({
     queryKey: getListSatBankQuestionsQueryKey({
@@ -97,6 +98,7 @@ export function TutorQuizBuilder({
     () => filterBankQuestionsForPicker(Array.isArray(bank.data) ? bank.data : [], search),
     [bank.data, search],
   );
+  const listed = visible.slice(0, shownCount);
   const byId = useMemo(() => {
     const map = new Map<string, SatBankQuestion>();
     for (const question of bank.data ?? []) map.set(question.id, question);
@@ -114,7 +116,8 @@ export function TutorQuizBuilder({
     setSelectedIds([]);
     setSearch("");
     setExpandedId(null);
-    setPickerOpen(false);
+    setPickerOpen(true);
+    setShownCount(8);
   };
 
   return (
@@ -153,10 +156,10 @@ export function TutorQuizBuilder({
                 <ChevronDown
                   className={`h-4 w-4 shrink-0 transition-transform ${pickerOpen ? "rotate-180" : ""}`}
                 />
-                Add questions
+                Add questions ({bank.isLoading ? "…" : visible.length} available)
               </span>
               <Badge variant="outline" data-testid="tutor-quiz-add-questions-count">
-                {bank.isLoading ? "…" : `${visible.length}`}
+                {bank.isLoading ? "…" : `${visible.length} available`}
               </Badge>
             </button>
             {pickerOpen ? (
@@ -217,8 +220,9 @@ export function TutorQuizBuilder({
                     No multiple-choice bank questions match these filters.
                   </li>
                 ) : (
-                  visible.map((question) => {
+                  listed.map((question) => {
                     const checked = selectedIds.includes(question.id);
+                    const formatMath = question.section === "math";
                     const figure = compactFigureSrc(question);
                     const figureInText =
                       Boolean(figure) &&
@@ -245,9 +249,9 @@ export function TutorQuizBuilder({
                               ) : null}
                             </div>
                             {question.stimulus ? (
-                              <QuizReadableText text={question.stimulus} formatMath />
+                              <QuizReadableText text={question.stimulus} formatMath={formatMath} />
                             ) : null}
-                            <QuizReadableText text={question.prompt} formatMath />
+                            <QuizReadableText text={question.prompt} formatMath={formatMath} />
                             {figure && !figureInText ? (
                               <img
                                 src={figure}
@@ -260,7 +264,7 @@ export function TutorQuizBuilder({
                                 {question.choices.map((choice) => (
                                   <li key={choice.id} className="flex items-start gap-2 break-words text-sm leading-relaxed">
                                     <span className="shrink-0 font-medium">{choiceLabel(choice)}.</span>
-                                    <QuizReadableText className="min-w-0 flex-1" text={choice.text} formatMath />
+                                    <QuizReadableText className="min-w-0 flex-1" text={choice.text} formatMath={formatMath} />
                                   </li>
                                 ))}
                               </ul>
@@ -286,7 +290,7 @@ export function TutorQuizBuilder({
                                 </p>
                                 <div className="mt-1 text-muted-foreground">
                                   {question.officialExplanation ? (
-                                    <QuizReadableText text={question.officialExplanation} formatMath />
+                                    <QuizReadableText text={question.officialExplanation} formatMath={formatMath} />
                                   ) : (
                                     <p>Official explanation is not on file.</p>
                                   )}
@@ -300,6 +304,16 @@ export function TutorQuizBuilder({
                   })
                 )}
               </ul>
+              {visible.length > listed.length ? (
+                <button
+                  type="button"
+                  className="w-full border-t px-3 py-2 text-sm font-medium text-primary"
+                  data-testid="tutor-quiz-add-questions-more"
+                  onClick={() => setShownCount((count) => count + 8)}
+                >
+                  Show more ({visible.length - listed.length} more)
+                </button>
+              ) : null}
             </div>
             </div>
             ) : null}

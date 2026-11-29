@@ -50,7 +50,8 @@ beforeEach(() => {
       module: 1,
       questionNumber: 1,
       position: 1,
-      prompt: "Which choice best states the main idea of the full passage, including the closing claim about transfer?",
+      prompt:
+        "Which choice best states the main idea of the full passage, including the closing claim about transfer? From 1910–1970 there was a 10-15% drop, and -ti … -s stayed hyphenated.",
       stimulus: "x\ty\n30\tp\n18\tp − 6",
       questionType: "mcq",
       estimatedSeconds: 60,
@@ -129,19 +130,20 @@ describe("tutor quiz builder", () => {
 
     expect(screen.getByTestId("tutor-quiz-builder")).toBeTruthy();
     const toggle = screen.getByTestId("tutor-quiz-add-questions-toggle");
-    expect(toggle.textContent).toMatch(/Add questions/);
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.getByTestId("tutor-quiz-add-questions-count").textContent).toBe("2");
-    expect(screen.queryByText(/Student-produced response/)).toBeNull();
-    expect(screen.queryByText(/Which choice best states the main idea/)).toBeNull();
-
-    fireEvent.click(toggle);
+    expect(toggle.textContent).toMatch(/Add questions \(2 available\)/);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("tutor-quiz-add-questions-count").textContent).toBe("2 available");
     expect(screen.getByTestId("tutor-quiz-add-questions-help").textContent).toMatch(/Check a question to add it/);
     expect(screen.getByText(/Student-produced response/)).toBeTruthy();
     expect(screen.queryByText("Enter the value of y.")).toBeNull();
     const stem = screen.getByText(/Which choice best states the main idea/);
     expect(stem.textContent).toMatch(/closing claim about transfer/);
+    expect(stem.textContent).toContain("1910–1970");
+    expect(stem.textContent).toContain("a 10-15% drop");
+    expect(stem.textContent).toContain("-ti … -s");
+    expect(stem.textContent).not.toMatch(/1910 \u2212 1970/);
+    expect(stem.textContent).not.toMatch(/a10 \u2212 15%/);
+    expect(stem.textContent).not.toMatch(/\u2212ti/);
     expect(stem.className).not.toMatch(/line-clamp/);
     expect(screen.getByTestId("tutor-bank-question-choices-bq-1").textContent).toMatch(/A\.\s*A claim/);
     const table = screen.getByTestId("quiz-data-table");

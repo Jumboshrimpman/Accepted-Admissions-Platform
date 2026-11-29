@@ -43,6 +43,10 @@ import { QuizReadableText } from "@/components/quiz-readable-text";
 const ADD_QUESTIONS_HELP =
   "Generate questions for this quiz, or review a bank question and add it. Template drafts stay experimental.";
 
+function bankFormatsMath(item: { section?: string | null }): boolean {
+  return item.section === "math";
+}
+
 function errorText(error: unknown): string {
   const data = (error as { data?: { error?: string; conflicts?: string[] } } | null)?.data;
   if (!data) return "The operation could not be completed.";
@@ -558,12 +562,11 @@ function QuizQuestionEditor({
         >
           <span className="flex min-w-0 items-center gap-2 font-semibold">
             <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${showAdd ? "rotate-180" : ""}`} />
-            Add questions
+            Add questions ({attachableBank.length} available)
           </span>
-          <Badge variant="outline">{attachableBank.length}</Badge>
+          <Badge variant="outline">{attachableBank.length} available</Badge>
         </button>
-        {showAdd ? (
-          <div className="space-y-4">
+        <div hidden={!showAdd} className="space-y-4" data-testid="quiz-add-questions-panel">
             <p className="text-sm text-muted-foreground">{ADD_QUESTIONS_HELP}</p>
             <GenerateQuestionsCard
               assignmentId={quiz.id}
@@ -588,7 +591,7 @@ function QuizQuestionEditor({
                 {pendingDrafts.map((question) => (
                   <div key={question.id} className="flex flex-col gap-2 rounded-lg border bg-background p-3 text-sm sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 flex-1">
-                      <QuizReadableText text={question.prompt} formatMath />
+                      <QuizReadableText text={question.prompt} formatMath={bankFormatsMath(question)} />
                     </div>
                     <Button
                       size="sm"
@@ -609,14 +612,14 @@ function QuizQuestionEditor({
                 {attachableBank.map((item) => (
                   <li key={item.id} className="space-y-2 rounded-lg border bg-background p-3">
                     <p className="text-xs font-medium text-muted-foreground">{item.skill}</p>
-                    {item.stimulus ? <QuizReadableText text={item.stimulus} formatMath /> : null}
-                    <QuizReadableText text={item.prompt} formatMath />
+                    {item.stimulus ? <QuizReadableText text={item.stimulus} formatMath={bankFormatsMath(item)} /> : null}
+                    <QuizReadableText text={item.prompt} formatMath={bankFormatsMath(item)} />
                     {item.choices.length > 0 ? (
                       <ul className="space-y-1">
                         {item.choices.map((choice) => (
                           <li key={choice.id} className="flex items-start gap-2 break-words text-sm leading-relaxed">
                             <span className="shrink-0 font-medium">{choice.label}.</span>
-                            <QuizReadableText className="min-w-0 flex-1" text={choice.text} formatMath />
+                            <QuizReadableText className="min-w-0 flex-1" text={choice.text} formatMath={bankFormatsMath(item)} />
                           </li>
                         ))}
                       </ul>
@@ -629,7 +632,6 @@ function QuizQuestionEditor({
               </ul>
             )}
           </div>
-        ) : null}
       </CardContent>
     </Card>
   );

@@ -25,6 +25,7 @@ import {
   quizMathRepairScope,
   repairMichelleQuizMathText,
 } from "@/lib/stacked-math-notation";
+import { quizShowsFormattedMath } from "@/lib/quiz-math";
 import { QuizMathText } from "@/components/quiz-math-text";
 import { QuizReadableText } from "@/components/quiz-readable-text";
 
@@ -162,7 +163,8 @@ export function TutorSessionQuizEditor({
     );
   };
 
-  const formatMath = true;
+  const formatMath = quizShowsFormattedMath(assignment?.title);
+  const sessionCountLabel = assignmentQuery.isLoading ? "…" : `${questions.length} in session`;
 
   return (
     <div className="rounded-xl border bg-background" data-testid="tutor-session-quiz-editor">
@@ -176,12 +178,12 @@ export function TutorSessionQuizEditor({
         <span className="min-w-0">
           <span className="flex items-center gap-2 font-semibold">
             <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
-            Add questions
+            Session questions ({sessionCountLabel})
           </span>
           <span className="mt-1 block text-xs font-normal text-muted-foreground">{heading}</span>
         </span>
         <Badge variant="outline" data-testid="tutor-session-question-count">
-          {assignmentQuery.isLoading ? "…" : `${questions.length} questions`}
+          {sessionCountLabel}
         </Badge>
       </button>
       {open ? (

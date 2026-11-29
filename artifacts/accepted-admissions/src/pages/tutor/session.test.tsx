@@ -499,7 +499,7 @@ describe("tutor session review page", () => {
 
     expect(screen.getByTestId("tutor-completion-badge-quiz-ielts").textContent).toMatch(/Submitted · 100%/);
     expect(screen.getByTestId("during-session-question-count").textContent).toBe("18 questions");
-    expect(screen.getAllByTestId("tutor-session-question-count").some((node) => node.textContent === "24 questions")).toBe(true);
+    expect(screen.getAllByTestId("tutor-session-question-count").some((node) => node.textContent === "24 in session")).toBe(true);
     expect(screen.getAllByTestId("tutor-session-question-count").some((node) => node.textContent === "…")).toBe(true);
     expect(screen.queryByText("Loading questions…")).toBeNull();
     const loadingToggle = screen
