@@ -417,12 +417,16 @@ export default function TutorSession() {
         >
           <p className="text-lg font-semibold">{prework.label}</p>
           {prework.detail ? <p className="mt-1 text-sm">{prework.detail}</p> : null}
-          {prework.attemptId ? (
+          {prework.kind === "submitted" && prework.attemptId ? (
             <div className="mt-3" data-testid="tutor-prework-results">
               <Button asChild size="sm" variant="secondary">
                 <Link href={`/tutor/attempts/${prework.attemptId}`}>View results</Link>
               </Button>
             </div>
+          ) : prework.kind === "in_progress" ? (
+            <p className="mt-2 text-sm text-muted-foreground" data-testid="tutor-prework-in-progress">
+              This attempt is still in progress.
+            </p>
           ) : null}
         </div>
         <div className="space-y-4">

@@ -3,7 +3,7 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 const search = vi.hoisted(() => ({ value: "" }));
-const attemptState = vi.hoisted(() => ({ status: "submitted" as string }));
+const attemptState = vi.hoisted(() => ({ status: "submitted" as string, missing: false }));
 const resultRequest = vi.hoisted(() => ({ enabled: false }));
 const wrongAnswersRequest = vi.hoisted(() => ({ enabled: false }));
 
@@ -13,9 +13,9 @@ vi.mock("@workspace/api-client-react", () => ({
   getListReviewSubmissionsQueryKey: () => ["/api/review"],
   customFetch: vi.fn(),
   useGetAttempt: () => ({
-    data: { id: "attempt-1", status: attemptState.status },
+    data: attemptState.missing ? undefined : { id: "attempt-1", status: attemptState.status },
     isLoading: false,
-    error: null,
+    error: attemptState.missing ? new Error("not found") : null,
   }),
   useGetAttemptResult: (_id: string, _query: unknown, options?: { query?: { enabled?: boolean } }) => {
     resultRequest.enabled = options?.query?.enabled === true;
@@ -115,6 +115,7 @@ afterEach(() => {
   cleanup();
   search.value = "";
   attemptState.status = "submitted";
+  attemptState.missing = false;
   resultRequest.enabled = false;
   wrongAnswersRequest.enabled = false;
 });
@@ -138,6 +139,15 @@ describe("tutor attempt wrong-answers filter", () => {
     expect(screen.getByTestId("attempt-not-submitted").textContent).toMatch(/still in progress/i);
     expect(screen.queryByText(/This submission is not available/i)).toBeNull();
     expect(screen.queryByTestId("attempt-item-q1")).toBeNull();
+  });
+
+  test("a missing attempt does not use the in-progress copy", () => {
+    attemptState.missing = true;
+    render(<TutorAttempt />);
+    expect(screen.queryByTestId("attempt-not-submitted")).toBeNull();
+    expect(screen.getByTestId("attempt-result-unavailable").textContent).toMatch(/not ready/i);
+    expect(resultRequest.enabled).toBe(false);
+    expect(wrongAnswersRequest.enabled).toBe(false);
   });
 
   test("opens already filtered when the wrongAnswersOnly query is present", () => {

@@ -597,6 +597,18 @@ describe("tutor session review page", () => {
     expect(queryOptions.adaptive?.query?.refetchInterval).toBe(12_000);
   });
 
+  test("does not link View results while pre-work is still in progress", () => {
+    preworkLookup.homeworkAttemptStatus = "paused";
+    preworkLookup.assignmentLatestStatus = "paused";
+    preworkLookup.assignmentLatestAttemptId = "attempt-paused";
+    render(<TutorSession />);
+    const status = screen.getByTestId("tutor-prework-status");
+    expect(status.getAttribute("data-status")).toBe("in_progress");
+    expect(screen.getByTestId("tutor-prework-in-progress").textContent).toMatch(/still in progress/i);
+    expect(screen.queryByRole("link", { name: "View results" })).toBeNull();
+    expect(status.querySelector("a")).toBeNull();
+  });
+
   test("shows a submitted pre-work result above a bank shortfall note", () => {
     adaptiveState.sessionPrep = {
       mode: "hard_bank",

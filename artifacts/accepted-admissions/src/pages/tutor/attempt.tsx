@@ -105,6 +105,13 @@ export default function TutorAttempt() {
   if (attemptQuery.isLoading || (resultReady && isLoading)) {
     return <div className="space-y-6"><Skeleton className="h-10 w-64" /><Skeleton className="h-96 w-full rounded-2xl" /></div>;
   }
+  if (attemptQuery.error || !attemptQuery.data) {
+    return (
+      <div className="mx-auto max-w-xl rounded-2xl border bg-card p-8 text-center text-muted-foreground" data-testid="attempt-result-unavailable">
+        Results are not ready for this attempt yet.
+      </div>
+    );
+  }
   if (!resultReady) {
     return (
       <div className="mx-auto max-w-xl rounded-2xl border bg-card p-8 text-center" data-testid="attempt-not-submitted">
