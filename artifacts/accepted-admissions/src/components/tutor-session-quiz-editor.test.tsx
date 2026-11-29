@@ -65,6 +65,18 @@ describe("tutor session quiz editor", () => {
   test("lets a tutor edit stem, choices, correct answer, and explanation on the session copy", () => {
     render(<TutorSessionQuizEditor assignmentId="quiz-1" heading="Session homework questions" />);
 
+    const toggle = screen.getByTestId("tutor-session-add-questions-toggle");
+    expect(toggle.textContent).toMatch(/Add questions/);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("tutor-session-question-count").textContent).toBe("2 questions");
+    expect(screen.queryByText("Which transition best connects the paragraphs?")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(screen.getByText(/Edit the full stem, choices, and answer/)).toBeTruthy();
+    expect(screen.getByTestId("tutor-session-question-choices-q1").textContent).toMatch(/A\.\s*Similarly/);
+    expect(screen.getByTestId("tutor-session-question-choices-q1").textContent).toMatch(/B\.\s*However/);
+    expect(screen.getByText("Which transition best connects the paragraphs?").className).not.toMatch(/line-clamp/);
+
     fireEvent.click(screen.getByTestId("tutor-session-question-edit-q1"));
     fireEvent.change(screen.getByTestId("tutor-session-question-prompt-q1"), {
       target: { value: "Which transition is contrastive?" },
@@ -107,6 +119,7 @@ describe("tutor session quiz editor", () => {
         clientName="Michelle Makarem"
       />,
     );
+    fireEvent.click(screen.getByTestId("tutor-session-add-questions-toggle"));
     const mathCard = screen.getByTestId("tutor-session-question-q-math");
     expect(mathCard.textContent).toMatch(/x \+ 45 = 48/);
     expect(mathCard.textContent).toMatch(/x = 3/);
@@ -121,6 +134,7 @@ describe("tutor session quiz editor", () => {
         clientName="Taito Goto"
       />,
     );
+    fireEvent.click(screen.getByTestId("tutor-session-add-questions-toggle"));
     const taitoCard = screen.getByTestId("tutor-session-question-q-math");
     expect(taitoCard.textContent).toMatch(/x 45 48 \+ =/);
     expect(taitoCard.textContent).not.toMatch(/x \+ 45 = 48/);

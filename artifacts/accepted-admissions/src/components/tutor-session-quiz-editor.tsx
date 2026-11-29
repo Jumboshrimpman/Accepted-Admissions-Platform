@@ -8,7 +8,7 @@ import {
   type AssignmentQuestion,
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Pencil, Plus, Save, XCircle } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Pencil, Plus, Save, XCircle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,8 +25,11 @@ import {
   quizMathRepairScope,
   repairMichelleQuizMathText,
 } from "@/lib/stacked-math-notation";
-import { quizShowsFormattedMath } from "@/lib/quiz-math";
 import { QuizMathText } from "@/components/quiz-math-text";
+import { QuizReadableText } from "@/components/quiz-readable-text";
+
+const ADD_QUESTIONS_HELP =
+  "Edit the full stem, choices, and answer on this session’s copy. The shared bank and other sessions stay unchanged.";
 
 function createSessionAssignmentQuestion(
   assignmentId: string,
@@ -74,10 +77,12 @@ export function TutorSessionQuizEditor({
   const [draft, setDraft] = useState<SessionQuestionDraft | null>(null);
   const [message, setMessage] = useState("");
   const [adding, setAdding] = useState(false);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     setEditingId(null);
     setDraft(null);
+    setOpen(false);
   }, [assignmentId]);
 
   if (!assignmentId) return null;
@@ -157,30 +162,43 @@ export function TutorSessionQuizEditor({
     );
   };
 
+  const formatMath = true;
+
   return (
-    <div className="space-y-3 rounded-xl border bg-background p-4" data-testid="tutor-session-quiz-editor">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <p className="font-semibold">{heading}</p>
-          <p className="text-xs text-muted-foreground">
-            Edits stay on this session’s copy. The shared bank and other sessions are unchanged.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="outline" data-testid="tutor-session-question-count">
-            {assignmentQuery.isLoading ? "…" : `${questions.length} questions`}
-          </Badge>
-          <Button
-            size="sm"
-            variant="outline"
-            data-testid="tutor-session-quiz-add"
-            disabled={adding}
-            onClick={() => void addQuestion()}
-          >
-            <Plus className="mr-2 h-4 w-4" />
-            Add question
-          </Button>
-        </div>
+    <div className="rounded-xl border bg-background" data-testid="tutor-session-quiz-editor">
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-3 p-4 text-left"
+        aria-expanded={open}
+        data-testid="tutor-session-add-questions-toggle"
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="min-w-0">
+          <span className="flex items-center gap-2 font-semibold">
+            <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+            Add questions
+          </span>
+          <span className="mt-1 block text-xs font-normal text-muted-foreground">{heading}</span>
+        </span>
+        <Badge variant="outline" data-testid="tutor-session-question-count">
+          {assignmentQuery.isLoading ? "…" : `${questions.length} questions`}
+        </Badge>
+      </button>
+      {open ? (
+      <div className="space-y-3 border-t p-4">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-muted-foreground">{ADD_QUESTIONS_HELP}</p>
+        <Button
+          size="sm"
+          variant="outline"
+          className="shrink-0"
+          data-testid="tutor-session-quiz-add"
+          disabled={adding}
+          onClick={() => void addQuestion()}
+        >
+          <Plus className="mr-2 h-4 w-4" />
+          Add question
+        </Button>
       </div>
       {message ? <p className="text-sm text-muted-foreground">{message}</p> : null}
       {assignmentQuery.isLoading ? (
@@ -193,8 +211,8 @@ export function TutorSessionQuizEditor({
           const mcq = isSessionMcqQuestion(question.questionType);
           return (
             <div key={question.id} className="space-y-3 rounded-lg border p-3" data-testid={`tutor-session-question-${question.id}`}>
-              <div className="flex items-start gap-2">
-                <span className="w-6 pt-1 text-sm font-semibold text-muted-foreground">{index + 1}</span>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                <span className="w-6 text-sm font-semibold text-muted-foreground">{index + 1}</span>
                 <div className="min-w-0 flex-1">
                   {editing ? (
                     <div className="space-y-3">
@@ -202,6 +220,7 @@ export function TutorSessionQuizEditor({
                         <Label htmlFor={`session-q-prompt-${question.id}`}>Prompt</Label>
                         <Textarea
                           id={`session-q-prompt-${question.id}`}
+                          className="min-h-28"
                           data-testid={`tutor-session-question-prompt-${question.id}`}
                           value={draft.prompt}
                           onChange={(event) => setDraft({ ...draft, prompt: event.target.value })}
@@ -264,14 +283,24 @@ export function TutorSessionQuizEditor({
                       </div>
                     </div>
                   ) : (
-                    <div>
-                      <p className="text-sm">
-                        {quizShowsFormattedMath(assignment?.title) ? (
-                          <QuizMathText text={repairMichelleQuizMathText(question.prompt, repairStackedMath, "stem")} />
-                        ) : (
-                          repairMichelleQuizMathText(question.prompt, repairStackedMath, "stem")
-                        )}
-                      </p>
+                    <div className="space-y-2">
+                      <QuizReadableText
+                        text={repairMichelleQuizMathText(question.prompt, repairStackedMath, "stem")}
+                        formatMath={formatMath}
+                      />
+                      {mcq && question.choices && question.choices.length > 0 ? (
+                        <ul className="space-y-1" data-testid={`tutor-session-question-choices-${question.id}`}>
+                          {question.choices.map((choice) => {
+                            const choiceText = repairMichelleQuizMathText(choice.text, repairStackedMath, "stem");
+                            return (
+                              <li key={choice.id} className="break-words text-sm leading-relaxed">
+                                <span className="font-medium">{choice.label || choice.id}.</span>{" "}
+                                {formatMath ? <QuizMathText text={choiceText} /> : choiceText}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : null}
                       {mcq && question.correctAnswer ? (
                         <p className="mt-1 text-xs text-muted-foreground">
                           Correct: {question.correctAnswer.toUpperCase()}
@@ -288,7 +317,7 @@ export function TutorSessionQuizEditor({
                     </div>
                   )}
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 flex-wrap items-center gap-1">
                   {mcq && !editing ? (
                     <Button
                       size="icon"
@@ -339,6 +368,8 @@ export function TutorSessionQuizEditor({
           );
         })
       )}
+      </div>
+      ) : null}
     </div>
   );
 }

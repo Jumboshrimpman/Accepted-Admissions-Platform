@@ -50,7 +50,8 @@ beforeEach(() => {
       module: 1,
       questionNumber: 1,
       position: 1,
-      prompt: "Which choice best states the main idea?",
+      prompt: "Which choice best states the main idea of the full passage, including the closing claim about transfer?",
+      stimulus: "x\ty\n30\tp\n18\tp − 6",
       questionType: "mcq",
       estimatedSeconds: 60,
       sourceKind: "official_extract",
@@ -72,7 +73,7 @@ beforeEach(() => {
       module: 1,
       questionNumber: 2,
       position: 2,
-      prompt: "What is the value of x?",
+      prompt: "What is the value of x^2 + 3?",
       questionType: "mcq",
       estimatedSeconds: 75,
       sourceKind: "official_extract",
@@ -80,8 +81,9 @@ beforeEach(() => {
       assignable: true,
       choices: [
         { id: "a", label: "A", text: "2" },
-        { id: "b", label: "B", text: "4" },
+        { id: "b", label: "B", text: "(x^2 + 1) / 2" },
       ],
+      figures: [{ url: "https://app.acceptedadmissions.org/media/sat-bank/figure.png", alt: "Coordinate plane" }],
       correctAnswer: "b",
       officialExplanation: "Solve the linear equation.",
     },
@@ -126,10 +128,31 @@ describe("tutor quiz builder", () => {
     );
 
     expect(screen.getByTestId("tutor-quiz-builder")).toBeTruthy();
+    const toggle = screen.getByTestId("tutor-quiz-add-questions-toggle");
+    expect(toggle.textContent).toMatch(/Add questions/);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("tutor-quiz-add-questions-count").textContent).toBe("2");
+    expect(screen.queryByText(/Student-produced response/)).toBeNull();
+    expect(screen.queryByText(/Which choice best states the main idea/)).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("tutor-quiz-add-questions-help").textContent).toMatch(/Check a question to add it/);
     expect(screen.getByText(/Student-produced response/)).toBeTruthy();
     expect(screen.queryByText("Enter the value of y.")).toBeNull();
-    expect(screen.getByText("Which choice best states the main idea?")).toBeTruthy();
-    expect(screen.getByText(/A\. A claim/)).toBeTruthy();
+    const stem = screen.getByText(/Which choice best states the main idea/);
+    expect(stem.textContent).toMatch(/closing claim about transfer/);
+    expect(stem.className).not.toMatch(/line-clamp/);
+    expect(screen.getByTestId("tutor-bank-question-choices-bq-1").textContent).toMatch(/A\.\s*A claim/);
+    const table = screen.getByTestId("quiz-data-table");
+    expect(table.querySelectorAll("th")).toHaveLength(2);
+    expect(table.textContent).toMatch(/30/);
+    expect(screen.getAllByTestId("quiz-sup").length).toBeGreaterThan(0);
+    expect(screen.getAllByTestId("quiz-fraction").length).toBeGreaterThan(0);
+    const figure = screen.getByAltText("Coordinate plane") as HTMLImageElement;
+    expect(figure.className).toMatch(/max-w-full/);
+    expect(figure.className).not.toMatch(/max-h-16/);
+    expect(screen.getByTestId("tutor-bank-question-bq-1").className).not.toMatch(/line-clamp/);
 
     fireEvent.click(screen.getByTestId("tutor-bank-question-explain-bq-1"));
     expect(screen.getByTestId("tutor-bank-question-key-bq-1").textContent).toContain("Correct:");

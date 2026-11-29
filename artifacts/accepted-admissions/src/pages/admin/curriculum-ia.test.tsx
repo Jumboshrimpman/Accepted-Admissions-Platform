@@ -383,6 +383,13 @@ describe("curriculum bank IA", () => {
     expect(screen.getByTestId("quiz-question-list-quiz-1").textContent).toContain(
       "What is the function of the third paragraph?",
     );
+    const addQuestions = screen.getByTestId("quiz-add-questions-toggle");
+    expect(addQuestions.textContent).toMatch(/Add questions/);
+    expect(addQuestions.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByTestId("generate-questions-card")).toBeNull();
+    fireEvent.click(addQuestions);
+    expect(addQuestions.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/Generate questions for this quiz, or review a bank question/)).toBeTruthy();
     expect(screen.getByTestId("generate-questions-card")).toBeTruthy();
     expect(screen.getByText("Generate questions")).toBeTruthy();
     expect(screen.getByTestId("generate-questions-blocked")).toBeTruthy();
@@ -561,6 +568,7 @@ describe("curriculum bank IA", () => {
     mocks.attachQuestion.mockImplementation((_vars, options) => options?.onSuccess?.({}));
 
     render(<AdminCurriculum />);
+    fireEvent.click(screen.getByTestId("quiz-add-questions-toggle"));
     fireEvent.change(screen.getByLabelText("Learning objective"), {
       target: { value: "distinguish evidence from inference" },
     });
