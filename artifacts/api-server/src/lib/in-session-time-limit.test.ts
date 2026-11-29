@@ -128,6 +128,34 @@ test("shortfall auto-resolve requires one full hard set, not a sum", () => {
     }),
     false,
   );
+  assert.equal(
+    hardSatShortfallBlockedByAssignedSet({
+      preworkSets: [],
+      inSessionSets: [set(20, true)],
+      fullPrework: 40,
+      fullInSession: 20,
+      requirePrework: false,
+    }),
+    true,
+  );
+  assert.equal(
+    hardSatShortfallBlockedByAssignedSet({
+      preworkSets: [],
+      inSessionSets: [set(20, true)],
+      ...full,
+    }),
+    false,
+  );
+  assert.equal(
+    hardSatShortfallBlockedByAssignedSet({
+      preworkSets: [],
+      inSessionSets: [set(10, true)],
+      fullPrework: 40,
+      fullInSession: 20,
+      requirePrework: false,
+    }),
+    false,
+  );
   const hardSets = readFileSync(new URL("./sat-hard-sets.ts", import.meta.url), "utf8");
   assert.match(hardSets, /resolveHardSatShortfallAlert/);
   assert.match(hardSets, /everyKeyIsHard && set\.questionCount >= size/);
@@ -176,6 +204,18 @@ test("hard SAT shortfall copy names only the set that is short", () => {
     }),
     null,
   );
+  const tutorInSessionOnly = hardSatShortfallNote({
+    preworkSets: [set(0)],
+    inSessionSets: [set(15)],
+    fullPrework: 30,
+    fullInSession: 20,
+    requirePrework: false,
+  });
+  assert.equal(
+    tutorInSessionOnly,
+    "In-session set has 15 of 20 hard questions. No partial or standard questions were added to that set.",
+  );
+  assert.doesNotMatch(tutorInSessionOnly ?? "", /pre-work/i);
   assert.equal(isStaleHardSatShortfallCopy(
     "The hard SAT bank could not fill the full pre-work set and the full in-session set.",
   ), true);
