@@ -325,5 +325,8 @@ export function studentQuizActionLabel(
     if (status === "active" || status === "paused") return "Resume";
     return "Start quiz";
   }
+  if (quiz.assignment.deliveryPhase === "during_session") {
+    return studentAssignmentActionLabel(status, true);
+  }
   return studentAssignmentActionLabel(status);
 }

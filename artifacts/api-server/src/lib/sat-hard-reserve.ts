@@ -28,6 +28,7 @@ import {
   hardChallengeSelectionIsComplete,
   hardChallengeSourceKeysFromMetadata,
   inSessionQuizIsFullHardSet,
+  isHardChallengeReserve,
   planHardChallengeWrite,
   selectHardReserve,
   type HardChallengeAssignmentRow,
@@ -310,7 +311,7 @@ export async function ensureHardChallengeReserve(session: {
       target,
     };
   }
-  if (plan.assignmentId && (await quizIsFullHardSet(session, plan.assignmentId))) {
+  if (plan.action === "hold") {
     const questionCount = await assignmentQuestionCount(plan.assignmentId);
     return {
       action: "kept",
@@ -321,7 +322,117 @@ export async function ensureHardChallengeReserve(session: {
     };
   }
 
-  const stored = await storedHardChallengeKeys(db, session.id);
+  const created = await db.transaction(async (tx) => {
+    const runner = tx as unknown as SqlClient;
+    await runner.execute(sql`select id from sessions where id = ${session.id} for update`);
+    if (await lockedSessionHasStarted(runner, session.id)) {
+      return { assignmentId: null as string | null, created: false };
+    }
+    const live = await loadDuringRows(runner, session.id);
+    const again = planHardChallengeWrite(live);
+    if (again.action !== "create-draft") {
+      return { assignmentId: again.assignmentId, created: false };
+    }
+    const [assignment] = await runner
+      .insert(assignmentsTable)
+      .values({
+        courseId: session.courseId,
+        sessionId: session.id,
+        deliveryPhase: "during_session",
+        title: `During session practice — ${session.title}`,
+        subject: session.subject || "SAT",
+        instructions:
+          "Work through these problems together with your tutor. Discuss, choose an answer, and record the outcome. This is collaborative session practice — not a timed prediction quiz.",
+        status: "draft",
+        timeLimitMinutes: HARD_SAT_IN_SESSION_TIME_LIMIT_MINUTES,
+        maxAttempts: 1,
+        hardChallengeReserve: false,
+      })
+      .returning({ id: assignmentsTable.id });
+    return { assignmentId: assignment!.id, created: true };
+  });
+  return {
+    action: created.created ? "created" : "kept",
+    assignmentId: created.assignmentId,
+    questionCount: 0,
+    shortfall: 0,
+    target,
+  };
+}
+
+type HardChallengeSession = {
+  id: string;
+  courseId: string;
+  subject: string;
+  title: string;
+  clientUserId?: string | null;
+  tutorUserId?: string | null;
+  dateTime?: Date | string | null;
+  timezone?: string | null;
+};
+
+/**
+ * Attach the full hard-challenge set while the tutor publishes the in-session quiz.
+ * The caller sets status to published in this same transaction. A draft is refused,
+ * a short pool writes nothing, and a session that has already started is skipped.
+ */
+export async function attachHardChallengeOnRelease(
+  client: SqlClient,
+  session: HardChallengeSession,
+  assignmentId: string,
+): Promise<HardReserveResult> {
+  const target = HARD_RESERVE_DEFAULT;
+  const skipped = {
+    action: "skipped" as const,
+    assignmentId,
+    questionCount: 0,
+    shortfall: 0,
+    target,
+  };
+  if (normalizedSessionSubject(session.subject) !== "SAT") return skipped;
+  if (skipsAutoPrework(session)) return skipped;
+  if (sessionMeetingHasStarted(session.dateTime)) return skipped;
+
+  await client.execute(sql`select id from sessions where id = ${session.id} for update`);
+  if (await lockedSessionHasStarted(client, session.id)) return skipped;
+
+  const [assignment] = await client
+    .select({
+      id: assignmentsTable.id,
+      status: assignmentsTable.status,
+      title: assignmentsTable.title,
+      deliveryPhase: assignmentsTable.deliveryPhase,
+      hardChallengeReserve: assignmentsTable.hardChallengeReserve,
+      sessionId: assignmentsTable.sessionId,
+    })
+    .from(assignmentsTable)
+    .where(eq(assignmentsTable.id, assignmentId))
+    .limit(1);
+  if (
+    !assignment ||
+    assignment.sessionId !== session.id ||
+    assignment.deliveryPhase !== "during_session" ||
+    isHardChallengeReserve(assignment) ||
+    (assignment.status ?? "").trim().toLowerCase() !== "published"
+  ) {
+    return skipped;
+  }
+  const [{ count: attemptRows }] = await client
+    .select({ count: sql<number>`count(*)` })
+    .from(attemptsTable)
+    .where(eq(attemptsTable.assignmentId, assignmentId));
+  if (Number(attemptRows ?? 0) > 0) return skipped;
+  if (await quizIsFullHardSet(session, assignmentId)) {
+    return {
+      action: "kept",
+      assignmentId,
+      questionCount: await assignmentQuestionCount(assignmentId),
+      shortfall: 0,
+      target,
+    };
+  }
+
+  const stored = await storedHardChallengeKeys(client, session.id);
   const parsedDate = session.dateTime ? new Date(session.dateTime) : undefined;
   const sections = await satSectionsForSession({
     subject: session.subject,
@@ -340,7 +451,12 @@ export async function ensureHardChallengeReserve(session: {
   } else {
     const seen = session.clientUserId
       ? await loadSeenSatBankUsage(session.clientUserId, [])
-      : { sourceKeys: new Set<string>(), practiceTests: new Set<number>(), questionIds: new Set<string>(), fingerprints: new Set<string>() };
+      : {
+          sourceKeys: new Set<string>(),
+          practiceTests: new Set<number>(),
+          questionIds: new Set<string>(),
+          fingerprints: new Set<string>(),
+        };
     const onSession = await sourceKeysOnSession(session.id);
     const exclude = new Set<string>([...seen.sourceKeys, ...onSession]);
     const pool = await loadOfficialHardReservePool();
@@ -366,7 +482,7 @@ export async function ensureHardChallengeReserve(session: {
     );
     return {
       action: "shortfall",
-      assignmentId: plan.assignmentId,
+      assignmentId,
       questionCount: 0,
       shortfall: Math.max(shortfall, target - planned.length),
       target,
@@ -380,166 +496,57 @@ export async function ensureHardChallengeReserve(session: {
       presentKeys,
     ),
   );
-
-  const written = await db.transaction(async (tx) => {
-    await tx.execute(sql`select id from sessions where id = ${session.id} for update`);
-    if (await lockedSessionHasStarted(tx as unknown as SqlClient, session.id)) {
-      return { assignmentId: null, attached: 0, createdQuiz: false, closed: false, started: true };
-    }
-    const live = await loadDuringRows(tx as unknown as SqlClient, session.id);
-    const again = planHardChallengeWrite(live);
-    if (again.action === "keep-reserve" || again.action === "leave-closed") {
-      return {
-        assignmentId: again.assignmentId,
-        attached: 0,
-        createdQuiz: false,
-        closed: again.action === "leave-closed",
-      };
-    }
-    if (again.assignmentId && (await quizIsFullHardSet(session, again.assignmentId))) {
-      return { assignmentId: again.assignmentId, attached: 0, createdQuiz: false, closed: false, full: true };
-    }
-    const keysNow = await storedHardChallengeKeys(tx as unknown as SqlClient, session.id);
-    if (!stored && keysNow) {
-      return { assignmentId: again.assignmentId, attached: 0, createdQuiz: false, closed: false };
-    }
-    const usedQuestionIds = await questionIdsOnSession(session.id);
-    const questionIds: string[] = [];
-    for (const item of planned) {
-      if (!missingKeys.has(item.sourceKey)) continue;
-      const questionId = await materializeHardSatQuestion(item.id);
-      if (usedQuestionIds.has(questionId)) continue;
-      usedQuestionIds.add(questionId);
-      questionIds.push(questionId);
-    }
-    if (questionIds.length !== missingKeys.size) {
-      return { assignmentId: again.assignmentId, attached: 0, createdQuiz: false, closed: false, short: true };
-    }
-    let assignmentId = again.assignmentId;
-    let createdQuiz = false;
-    if (!assignmentId) {
-      if (questionIds.length === 0) {
-        return { assignmentId: null, attached: 0, createdQuiz: false, closed: false };
-      }
-      const [assignment] = await tx
-        .insert(assignmentsTable)
-        .values({
-          courseId: session.courseId,
-          sessionId: session.id,
-          deliveryPhase: "during_session",
-          title: singleInSessionTitle(planned.length, session.title),
-          subject: session.subject || "SAT",
-          instructions: singleInSessionInstructions(planned.length),
-          status: "published",
-          timeLimitMinutes: HARD_SAT_IN_SESSION_TIME_LIMIT_MINUTES,
-          maxAttempts: 1,
-          hardChallengeReserve: false,
-        })
-        .returning();
-      assignmentId = assignment!.id;
-      createdQuiz = true;
-    } else if (again.action === "publish-and-attach") {
-      await tx
-        .update(assignmentsTable)
-        .set({ status: "published" })
-        .where(eq(assignmentsTable.id, assignmentId));
-    }
-    const existing = assignmentId
-      ? await tx
-          .select({
-            questionId: assignmentQuestionsTable.questionId,
-            position: assignmentQuestionsTable.position,
-          })
-          .from(assignmentQuestionsTable)
-          .where(eq(assignmentQuestionsTable.assignmentId, assignmentId))
-      : [];
-    const already = new Set(existing.map((row) => row.questionId));
-    let position = existing.reduce((max, row) => Math.max(max, Number(row.position ?? 0)), -1) + 1;
-    let attached = 0;
-    for (const questionId of questionIds) {
-      if (already.has(questionId)) continue;
-      await tx
-        .insert(assignmentQuestionsTable)
-        .values({
-          assignmentId: assignmentId!,
-          questionId,
-          position,
-          predictionFirst: false,
-        })
-        .onConflictDoNothing();
-      already.add(questionId);
-      position += 1;
-      attached += 1;
-    }
-    if (!stored && !keysNow) {
-      await tx.insert(auditLogsTable).values({
-        actorUserId: null,
-        action: HARD_CHALLENGE_FOLD_ACTION,
-        entityType: "session",
-        entityId: session.id,
-        metadata: { sourceKeys: planned.map((item) => item.sourceKey) },
-      });
-    }
-    return { assignmentId, attached, createdQuiz, closed: false, started: false, full: false, short: false };
-  });
-
-  if (written.started || written.full) {
-    const questionCount = written.assignmentId ? await assignmentQuestionCount(written.assignmentId) : 0;
-    return {
-      action: written.started ? "skipped" : "kept",
-      assignmentId: written.assignmentId,
-      questionCount,
-      shortfall: 0,
-      target,
-    };
+  const usedQuestionIds = await questionIdsOnSession(session.id);
+  const questionIds: string[] = [];
+  for (const item of planned) {
+    if (!missingKeys.has(item.sourceKey)) continue;
+    const questionId = await materializeHardSatQuestion(item.id);
+    if (usedQuestionIds.has(questionId)) continue;
+    usedQuestionIds.add(questionId);
+    questionIds.push(questionId);
   }
-  if (written.short) {
-    return {
-      action: "shortfall",
-      assignmentId: written.assignmentId,
-      questionCount: 0,
-      shortfall: target,
-      target,
-    };
+  if (questionIds.length !== missingKeys.size) {
+    return { action: "shortfall", assignmentId, questionCount: 0, shortfall: target, target };
   }
-  if (written.closed) {
-    const questionCount = written.assignmentId ? await assignmentQuestionCount(written.assignmentId) : 0;
-    return {
-      action: "skipped",
-      assignmentId: written.assignmentId,
-      questionCount,
-      shortfall: 0,
-      target,
-    };
+  const existing = await client
+    .select({
+      questionId: assignmentQuestionsTable.questionId,
+      position: assignmentQuestionsTable.position,
+    })
+    .from(assignmentQuestionsTable)
+    .where(eq(assignmentQuestionsTable.assignmentId, assignmentId));
+  const already = new Set(existing.map((row) => row.questionId));
+  let position = existing.reduce((max, row) => Math.max(max, Number(row.position ?? 0)), -1) + 1;
+  let attached = 0;
+  for (const questionId of questionIds) {
+    if (already.has(questionId)) continue;
+    await client
+      .insert(assignmentQuestionsTable)
+      .values({
+        assignmentId,
+        questionId,
+        position,
+        predictionFirst: false,
+      })
+      .onConflictDoNothing();
+    already.add(questionId);
+    position += 1;
+    attached += 1;
   }
-  const questionCount = planned.length;
-  if (!written.createdQuiz && written.attached === 0) {
-    return {
-      action: "kept",
-      assignmentId: written.assignmentId,
-      questionCount,
-      shortfall,
-      target,
-    };
-  }
-  if (shortfall > 0) {
-    logger.info(
-      { sessionId: session.id, questionCount, shortfall },
-      "Hard challenge questions attached short",
-    );
-    return {
-      action: "shortfall",
-      assignmentId: written.assignmentId,
-      questionCount,
-      shortfall,
-      target,
-    };
+  if (!stored) {
+    await client.insert(auditLogsTable).values({
+      actorUserId: null,
+      action: HARD_CHALLENGE_FOLD_ACTION,
+      entityType: "session",
+      entityId: session.id,
+      metadata: { sourceKeys: planned.map((item) => item.sourceKey) },
+    });
   }
   return {
-    action: "created",
-    assignmentId: written.assignmentId,
-    questionCount,
-    shortfall,
+    action: attached > 0 ? "created" : "kept",
+    assignmentId,
+    questionCount: planned.length,
+    shortfall: 0,
     target,
   };
 }

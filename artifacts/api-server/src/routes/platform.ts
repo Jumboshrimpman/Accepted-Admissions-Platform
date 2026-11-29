@@ -694,7 +694,7 @@ import {
   ensureMichelleSophiaLamasSatPrepSlidesSafe,
 } from "../lib/michelle-sophia-lamas-sat-prep-slides";
 import { MANUAL_AUTO_PREPARE_ENABLED } from "../lib/manual-auto-prepare";
-import { ensureHardChallengeReserve, resolveDuringSessionAssignment } from "../lib/sat-hard-reserve";
+import { attachHardChallengeOnRelease, ensureHardChallengeReserve, resolveDuringSessionAssignment } from "../lib/sat-hard-reserve";
 import {
   describeHardSatSessionPrep,
   ensureHardSatSessionSets,
@@ -8237,10 +8237,13 @@ router.post(
         )
         .limit(1);
       if (assignment.deliveryPhase === "during_session") {
-        await db
-          .update(assignmentsTable)
-          .set({ status: "published" })
-          .where(eq(assignmentsTable.id, assignment.id));
+        await db.transaction(async (tx) => {
+          await tx
+            .update(assignmentsTable)
+            .set({ status: "published" })
+            .where(eq(assignmentsTable.id, assignment.id));
+          await attachHardChallengeOnRelease(tx as unknown as typeof db, session, assignment.id);
+        });
       }
       await db.insert(auditLogsTable).values({
         actorUserId: req.appUser!.id,
@@ -17733,11 +17736,21 @@ router.post(
         predictionFirst: body.data.predictionFirst ?? false,
       })
       .onConflictDoNothing();
-    if (assignment.deliveryPhase === "during_session") {
-      await db
-        .update(assignmentsTable)
-        .set({ status: "published" })
-        .where(eq(assignmentsTable.id, assignment.id));
+    if (assignment.deliveryPhase === "during_session" && assignment.sessionId) {
+      const [linkedSession] = await db
+        .select()
+        .from(sessionsTable)
+        .where(eq(sessionsTable.id, assignment.sessionId))
+        .limit(1);
+      await db.transaction(async (tx) => {
+        await tx
+          .update(assignmentsTable)
+          .set({ status: "published" })
+          .where(eq(assignmentsTable.id, assignment.id));
+        if (linkedSession) {
+          await attachHardChallengeOnRelease(tx as unknown as typeof db, linkedSession, assignment.id);
+        }
+      });
     }
     await db.insert(auditLogsTable).values({
       actorUserId: req.appUser!.id,
@@ -18014,18 +18027,21 @@ router.patch(
         .select({ count: sql<number>`count(*)` })
         .from(assignmentQuestionsTable)
         .where(eq(assignmentQuestionsTable.assignmentId, assignment.id));
-      await db
-        .insert(assignmentQuestionsTable)
-        .values({
-          assignmentId: assignment.id,
-          questionId: question.id,
-          position: body.data.position ?? Number(count),
-        })
-        .onConflictDoNothing();
-      await db
-        .update(assignmentsTable)
-        .set({ status: "published" })
-        .where(eq(assignmentsTable.id, assignment.id));
+      await db.transaction(async (tx) => {
+        await tx
+          .insert(assignmentQuestionsTable)
+          .values({
+            assignmentId: assignment.id,
+            questionId: question.id,
+            position: body.data.position ?? Number(count),
+          })
+          .onConflictDoNothing();
+        await tx
+          .update(assignmentsTable)
+          .set({ status: "published" })
+          .where(eq(assignmentsTable.id, assignment.id));
+        await attachHardChallengeOnRelease(tx as unknown as typeof db, record.session, assignment.id);
+      });
     }
     const [updated] = await db
       .update(adaptiveRecommendationsTable)

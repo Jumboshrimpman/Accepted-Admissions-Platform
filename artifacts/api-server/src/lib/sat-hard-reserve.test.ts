@@ -177,7 +177,7 @@ test("a second run keeps an existing reserve and new sessions attach to the one 
         attemptCount: 0,
       },
     ]),
-    { action: "attach", assignmentId: "practice" },
+    { action: "hold", assignmentId: "practice" },
   );
   assert.deepEqual(
     planHardChallengeWrite([
@@ -189,7 +189,7 @@ test("a second run keeps an existing reserve and new sessions attach to the one 
         attemptCount: 0,
       },
     ]),
-    { action: "publish-and-attach", assignmentId: "draft" },
+    { action: "hold", assignmentId: "draft" },
   );
   assert.equal(
     hardChallengeSelectionIsComplete({ selected: 5, target: 5, shortfall: 0 }),
@@ -241,7 +241,7 @@ test("a second run keeps an existing reserve and new sessions attach to the one 
     ]),
     { action: "leave-closed", assignmentId: "done" },
   );
-  assert.deepEqual(planHardChallengeWrite([]), { action: "attach", assignmentId: null });
+  assert.deepEqual(planHardChallengeWrite([]), { action: "create-draft", assignmentId: null });
   assert.deepEqual(
     hardChallengeKeysToAttach(["sat-hard-1", "sat-hard-2", "sat-hard-1"], new Set(["sat-hard-2"])),
     ["sat-hard-1"],
@@ -253,10 +253,6 @@ test("a second run keeps an existing reserve and new sessions attach to the one 
   assert.equal(hardChallengeSourceKeysFromMetadata({ sourceKeys: [] }), null);
   const source = readFileSync(new URL("./sat-hard-reserve.ts", import.meta.url), "utf8");
   const plan = readFileSync(new URL("./sat-hard-reserve-plan.ts", import.meta.url), "utf8");
-  const insert = source.slice(
-    source.indexOf("await tx"),
-    source.indexOf("async function assignmentQuestionCount"),
-  );
   assert.match(source, /planHardChallengeWrite\(during\)/);
   assert.match(source, /planHardChallengeWrite\(live\)/);
   assert.match(source, /sessionMeetingHasStarted\(session\.dateTime\)/);
@@ -266,10 +262,14 @@ test("a second run keeps an existing reserve and new sessions attach to the one 
   const materializeAt = source.lastIndexOf("materializeHardSatQuestion");
   assert.ok(source.indexOf("if (!hardChallengeSelectionIsComplete") < materializeAt);
   assert.ok(source.lastIndexOf("quizIsFullHardSet") < materializeAt);
-  assert.match(source, /status: "published"/);
-  assert.match(insert, /hardChallengeReserve: false/);
-  assert.doesNotMatch(insert, /hardChallengeReserve: true/);
-  assert.doesNotMatch(insert, /Hard challenge set \(/);
+  assert.match(source, /status: "draft"/);
+  assert.doesNotMatch(source, /publish-and-attach/);
+  assert.doesNotMatch(source, /status: "published"/);
+  assert.match(source, /export async function attachHardChallengeOnRelease/);
+  const platform = readFileSync(new URL("../routes/platform.ts", import.meta.url), "utf8");
+  assert.match(platform, /attachHardChallengeOnRelease/);
+  assert.match(source, /hardChallengeReserve: false/);
+  assert.doesNotMatch(source, /hardChallengeReserve: true/);
   assert.doesNotMatch(source, /archiveUnattempted/);
   assert.doesNotMatch(source, /Math\.random/);
   assert.doesNotMatch(plan, /Math\.random/);

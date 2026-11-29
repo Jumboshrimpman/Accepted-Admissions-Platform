@@ -18,7 +18,7 @@ import {
   usersTable,
 } from "@workspace/db";
 import { canAssignCleanStudentQuizSet } from "./sat-bank-diagnostic-quality.ts";
-import { ensureHardChallengeReserve } from "./sat-hard-reserve.ts";
+import { attachHardChallengeOnRelease, ensureHardChallengeReserve } from "./sat-hard-reserve.ts";
 import { ensureHardSatPrework } from "./sat-hard-sets.ts";
 import { SOPHIA_SLEIMAN_SAT_USER_ID } from "./sat-tutor-pricing.ts";
 
@@ -132,11 +132,18 @@ test("rw-only pre-work clears the assign bar and does not repeat the reserve", a
   try {
     const reserve = await ensureHardChallengeReserve(session!);
     assert.equal(reserve.action, "created");
-    assert.equal(reserve.questionCount, 5);
+    assert.equal(reserve.questionCount, 0);
+    const [shell] = await db
+      .select({ status: assignmentsTable.status, title: assignmentsTable.title, reserve: assignmentsTable.hardChallengeReserve })
+      .from(assignmentsTable)
+      .where(eq(assignmentsTable.id, reserve.assignmentId!));
+    assert.equal(shell?.status, "draft");
+    assert.equal(shell?.reserve, false);
+    assert.equal(/^Hard challenge set \(/i.test(shell?.title ?? ""), false);
     const again = await ensureHardChallengeReserve(session!);
     assert.equal(again.action, "kept");
     assert.equal(again.assignmentId, reserve.assignmentId);
-    assert.equal(again.questionCount, 5);
+    assert.equal(again.questionCount, 0);
     const prework = await ensureHardSatPrework(session!, student.id);
     assert.equal(prework.action, "assigned");
     if (prework.action !== "assigned") return;
@@ -161,13 +168,9 @@ test("rw-only pre-work clears the assign bar and does not repeat the reserve", a
       );
     const duringLinks = links.filter((row) => row.deliveryPhase === "during_session");
     const preworkLinks = links.filter((row) => row.deliveryPhase === "before_session");
-    const duringIds = new Set(duringLinks.map((row) => row.assignmentId));
     const duringKeys = duringLinks.map((row) => row.sourceKey);
     const preworkKeys = new Set(preworkLinks.map((row) => row.sourceKey));
-    assert.equal(duringIds.size, 1);
-    assert.equal(duringLinks.every((row) => row.reserve === false), true);
-    assert.equal(duringLinks.every((row) => !/^Hard challenge set \(/i.test(row.title)), true);
-    assert.equal(duringKeys.length, 5);
+    assert.equal(duringLinks.length, 0);
     assert.equal(preworkKeys.size, 40);
     assert.equal(duringKeys.some((key) => preworkKeys.has(key)), false);
     assert.equal(new Set(preworkLinks.map((row) => Number(row.practiceTestNumber))).size, 1);
@@ -433,7 +436,75 @@ test("a started session is not given hard-challenge questions", async () => {
   }
 });
 
-test("a full hard-challenge set is published onto a draft in-session quiz", async () => {
+test("background setup leaves a draft in-session quiz empty", async () => {
+  const suffix = randomUUID();
+  const collection = await seedOfficialHardTail(`hold-${suffix}`, 5);
+  const [student] = await db
+    .insert(usersTable)
+    .values({
+      clerkUserId: `draft-hold-${suffix}`,
+      email: `draft-hold-${suffix}@example.invalid`,
+      displayName: "Draft Hold",
+      role: "student",
+    })
+    .returning();
+  const [course] = await db
+    .insert(coursesTable)
+    .values({ title: `Draft hold ${suffix}`, subject: "SAT", term: "Fall 2026", status: "active" })
+    .returning();
+  const [session] = await db
+    .insert(sessionsTable)
+    .values({
+      courseId: course!.id,
+      clientUserId: student!.id,
+      dateTime: new Date("2027-08-01T15:00:00.000Z"),
+      timezone: "America/New_York",
+      subject: "SAT",
+      title: "Future draft SAT Session",
+      status: "published",
+      bookingStatus: "confirmed",
+    })
+    .returning();
+  const [draft] = await db
+    .insert(assignmentsTable)
+    .values({
+      courseId: course!.id,
+      sessionId: session!.id,
+      deliveryPhase: "during_session",
+      title: "During session practice — Future draft SAT Session",
+      subject: "SAT",
+      instructions: "Draft practice.",
+      status: "draft",
+      timeLimitMinutes: 30,
+      maxAttempts: 1,
+      hardChallengeReserve: false,
+    })
+    .returning();
+  try {
+    const result = await ensureHardChallengeReserve(session!);
+    assert.equal(result.action, "kept");
+    assert.equal(result.questionCount, 0);
+    const [row] = await db
+      .select({ status: assignmentsTable.status })
+      .from(assignmentsTable)
+      .where(eq(assignmentsTable.id, draft!.id));
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(assignmentQuestionsTable)
+      .where(eq(assignmentQuestionsTable.assignmentId, draft!.id));
+    assert.equal(row?.status, "draft");
+    assert.equal(Number(count ?? 0), 0);
+  } finally {
+    await cleanupGuardFixture({
+      sessionId: session!.id,
+      courseId: course!.id,
+      studentId: student!.id,
+      collectionId: collection.id,
+    });
+  }
+});
+
+test("releasing a draft attaches the full hard set in the same transaction", async () => {
   const suffix = randomUUID();
   const collection = await seedOfficialHardTail(`full-${suffix}`, 5);
   const [student] = await db
@@ -478,7 +549,16 @@ test("a full hard-challenge set is published onto a draft in-session quiz", asyn
     })
     .returning();
   try {
-    const result = await ensureHardChallengeReserve(session!);
+    const held = await ensureHardChallengeReserve(session!);
+    assert.equal(held.action, "kept");
+    assert.equal(held.questionCount, 0);
+    const result = await db.transaction(async (tx) => {
+      await tx
+        .update(assignmentsTable)
+        .set({ status: "published" })
+        .where(eq(assignmentsTable.id, draft!.id));
+      return attachHardChallengeOnRelease(tx as unknown as typeof db, session!, draft!.id);
+    });
     assert.equal(result.action, "created");
     assert.equal(result.questionCount, 5);
     const [row] = await db
@@ -551,7 +631,15 @@ test("a partial hard-challenge pool writes nothing onto the in-session quiz", as
     })
     .returning();
   try {
-    const result = await ensureHardChallengeReserve(session!);
+    const held = await ensureHardChallengeReserve(session!);
+    assert.equal(held.action, "kept");
+    const result = await db.transaction(async (tx) => {
+      await tx
+        .update(assignmentsTable)
+        .set({ status: "published" })
+        .where(eq(assignmentsTable.id, draft!.id));
+      return attachHardChallengeOnRelease(tx as unknown as typeof db, session!, draft!.id);
+    });
     assert.equal(result.action, "shortfall");
     assert.equal(result.questionCount, 0);
     const [row] = await db
@@ -562,7 +650,7 @@ test("a partial hard-challenge pool writes nothing onto the in-session quiz", as
       .select({ count: sql<number>`count(*)` })
       .from(assignmentQuestionsTable)
       .where(eq(assignmentQuestionsTable.assignmentId, draft!.id));
-    assert.equal(row?.status, "draft");
+    assert.equal(row?.status, "published");
     assert.equal(Number(count ?? 0), 0);
   } finally {
     await cleanupGuardFixture({

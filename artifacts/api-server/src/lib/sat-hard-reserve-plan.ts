@@ -132,29 +132,28 @@ export type HardChallengeAssignmentRow = {
 };
 
 /**
- * Future sessions put hard-challenge questions on the one in-session quiz.
- * A live reserve row is left untouched. A quiz with attempts, or a completed
- * quiz, is not changed and does not get a second quiz.
+ * Background setup never publishes the in-session quiz and never attaches
+ * hard questions. A missing quiz becomes an empty draft. The hard set is
+ * attached later, in the tutor's release transaction.
  */
 export function planHardChallengeWrite(
   during: readonly HardChallengeAssignmentRow[],
 ):
   | { action: "keep-reserve"; assignmentId: string }
   | { action: "leave-closed"; assignmentId: string }
-  | { action: "attach"; assignmentId: string | null }
-  | { action: "publish-and-attach"; assignmentId: string } {
+  | { action: "hold"; assignmentId: string }
+  | { action: "create-draft"; assignmentId: null } {
   const live = during.filter((row) => (row.status ?? "").trim().toLowerCase() !== "archived");
   const reserve = live.find((row) => isHardChallengeReserve(row));
   if (reserve) return { action: "keep-reserve", assignmentId: reserve.id };
   const primary = resolveDuringSessionAssignment(live);
-  if (!primary) return { action: "attach", assignmentId: null };
+  if (!primary) return { action: "create-draft", assignmentId: null };
   const attempts = Number(primary.attemptCount ?? 0);
   const status = (primary.status ?? "").trim().toLowerCase();
   if ((Number.isFinite(attempts) && attempts > 0) || status === "completed") {
     return { action: "leave-closed", assignmentId: primary.id };
   }
-  if (status === "published") return { action: "attach", assignmentId: primary.id };
-  return { action: "publish-and-attach", assignmentId: primary.id };
+  return { action: "hold", assignmentId: primary.id };
 }
 
 /** A hard-challenge write is allowed only when the whole target was filled. */
