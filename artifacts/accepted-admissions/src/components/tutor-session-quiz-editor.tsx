@@ -292,7 +292,7 @@ export function TutorSessionQuizEditor({
                       />
                       {mcq && question.choices && question.choices.length > 0 ? (
                         <ul className="space-y-1" data-testid={`tutor-session-question-choices-${question.id}`}>
-                          {question.choices.map((choice) => {
+                          {question.choices.map((choice: { id: string; label: string; text: string }) => {
                             const choiceText = repairMichelleQuizMathText(choice.text, repairStackedMath, "stem");
                             return (
                               <li key={choice.id} className="break-words text-sm leading-relaxed">

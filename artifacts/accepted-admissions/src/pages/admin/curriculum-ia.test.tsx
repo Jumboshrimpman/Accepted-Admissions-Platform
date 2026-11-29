@@ -322,6 +322,12 @@ vi.mock("@tanstack/react-query", () => ({
 
 import AdminCurriculum from "./curriculum";
 
+function learningObjectiveInput(): HTMLInputElement {
+  const input = document.querySelector<HTMLInputElement>("[aria-label='Learning objective']");
+  if (!input) throw new Error("Learning objective input is missing");
+  return input;
+}
+
 afterEach(() => {
   cleanup();
   mocks.generateQuestions.mockReset();
@@ -623,9 +629,7 @@ describe("curriculum bank IA", () => {
     fireEvent.click(screen.getByTestId("generate-draft-questions"));
     fireEvent.click(screen.getByTestId("quiz-add-questions-toggle"));
     expect((panel as HTMLElement).hidden).toBe(true);
-    expect((screen.getByLabelText("Learning objective", { hidden: true }) as HTMLInputElement).value).toBe(
-      "keep this objective",
-    );
+    expect(learningObjectiveInput().value).toBe("keep this objective");
 
     finish?.([
       {
@@ -638,9 +642,71 @@ describe("curriculum bank IA", () => {
       { assignmentId: "quiz-1", data: { questionId: "draft-kept" } },
       expect.any(Object),
     );
-    expect((screen.getByLabelText("Learning objective", { hidden: true }) as HTMLInputElement).value).toBe(
-      "keep this objective",
+    expect(learningObjectiveInput().value).toBe("keep this objective");
+  });
+
+  test("formats math bank items and leaves reading bank prose unchanged", () => {
+    mocks.location = "/admin/curriculum?section=curriculum&tab=quizzes&quiz=quiz-1";
+    const originalCount = mocks.questions.length;
+    mocks.questions.push(
+      {
+        id: "question-math",
+        subject: "SAT Math",
+        domain: "Algebra",
+        skill: "Linear equations",
+        questionType: "multiple_choice",
+        difficulty: "medium" as const,
+        prompt: "What is the value of x^2 + 3?",
+        choices: [
+          { id: "a", label: "A", text: "2" },
+          { id: "b", label: "B", text: "(x^2 + 1) / 2" },
+        ],
+        correctAnswer: "b",
+        explanation: "Solve the equation.",
+        sourceType: "authorized-source-derived",
+        reviewStatus: "approved" as const,
+        tags: ["math"],
+        generationMethod: "source-aware-generator",
+        createdAt: "2026-09-01T12:00:00.000Z",
+      },
+      {
+        id: "question-rw",
+        subject: "SAT",
+        domain: "Information and Ideas",
+        skill: "Central ideas",
+        questionType: "multiple_choice",
+        difficulty: "medium" as const,
+        prompt: "From 1910–1970 there was a 10-15% drop, and -ti … -s stayed hyphenated.",
+        choices: [{ id: "a", label: "A", text: "a 10-15% drop" }],
+        correctAnswer: "a",
+        explanation: "The dates are a range.",
+        sourceType: "authorized-source-derived",
+        reviewStatus: "approved" as const,
+        tags: ["evidence"],
+        generationMethod: "source-aware-generator",
+        createdAt: "2026-09-01T12:00:00.000Z",
+      },
     );
+
+    try {
+    render(<AdminCurriculum />);
+    fireEvent.click(screen.getByTestId("quiz-add-questions-toggle"));
+    const bank = screen.getByTestId("quiz-add-questions-bank");
+    const items = Array.from(bank.querySelectorAll(":scope > li"));
+    const math = items.find((item) => item.textContent?.includes("Linear equations"));
+    const reading = items.find((item) => item.textContent?.includes("Central ideas"));
+    expect(math?.querySelector("[data-testid='quiz-sup']")).toBeTruthy();
+    expect(math?.querySelector("[data-testid='quiz-fraction']")).toBeTruthy();
+    expect(reading?.querySelector("[data-testid='quiz-math-expr']")).toBeNull();
+    expect(reading?.textContent).toContain("1910–1970");
+    expect(reading?.textContent).toContain("a 10-15% drop");
+    expect(reading?.textContent).toContain("-ti … -s");
+    expect(reading?.textContent).not.toMatch(/1910 \u2212 1970/);
+    expect(reading?.textContent).not.toMatch(/a10 \u2212 15%/);
+    expect(reading?.textContent).not.toMatch(/\u2212ti/);
+    } finally {
+      mocks.questions.splice(originalCount);
+    }
   });
 
   test("shows attached quiz and attempt review entry points on the session card", () => {

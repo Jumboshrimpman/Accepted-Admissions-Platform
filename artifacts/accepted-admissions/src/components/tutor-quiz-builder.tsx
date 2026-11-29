@@ -228,7 +228,7 @@ export function TutorQuizBuilder({
                       Boolean(figure) &&
                       `${question.prompt}\n${question.stimulus ?? ""}`.includes(figure!);
                     const figureAlt =
-                      question.figures?.find((item) => item.url === figure)?.alt || "Question figure";
+                      question.figures?.find((item: { url?: string | null }) => item.url === figure)?.alt || "Question figure";
                     return (
                       <li key={question.id} className="p-3" data-testid={`tutor-bank-question-${question.id}`}>
                         <div className="flex items-start gap-3">
@@ -261,7 +261,7 @@ export function TutorQuizBuilder({
                             ) : null}
                             {question.choices && question.choices.length > 0 ? (
                               <ul className="space-y-1" data-testid={`tutor-bank-question-choices-${question.id}`}>
-                                {question.choices.map((choice) => (
+                                {question.choices.map((choice: { id: string; label: string; text: string }) => (
                                   <li key={choice.id} className="flex items-start gap-2 break-words text-sm leading-relaxed">
                                     <span className="shrink-0 font-medium">{choiceLabel(choice)}.</span>
                                     <QuizReadableText className="min-w-0 flex-1" text={choice.text} formatMath={formatMath} />

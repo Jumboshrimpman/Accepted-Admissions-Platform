@@ -43,8 +43,17 @@ import { QuizReadableText } from "@/components/quiz-readable-text";
 const ADD_QUESTIONS_HELP =
   "Generate questions for this quiz, or review a bank question and add it. Template drafts stay experimental.";
 
-function bankFormatsMath(item: { section?: string | null }): boolean {
-  return item.section === "math";
+const MATH_BANK_DOMAINS = new Set([
+  "algebra",
+  "advanced math",
+  "problem-solving and data analysis",
+  "geometry and trigonometry",
+]);
+
+function bankFormatsMath(item: Pick<QuestionBankItem, "subject" | "domain" | "tags">): boolean {
+  if (/\bmath\b/i.test(item.subject) || /\bmath\b/i.test(item.domain)) return true;
+  if (MATH_BANK_DOMAINS.has(item.domain.trim().toLowerCase())) return true;
+  return item.tags.some((tag: string) => /\bmath\b/i.test(tag));
 }
 
 function errorText(error: unknown): string {
@@ -616,7 +625,7 @@ function QuizQuestionEditor({
                     <QuizReadableText text={item.prompt} formatMath={bankFormatsMath(item)} />
                     {item.choices.length > 0 ? (
                       <ul className="space-y-1">
-                        {item.choices.map((choice) => (
+                        {item.choices.map((choice: { id: string; label: string; text: string }) => (
                           <li key={choice.id} className="flex items-start gap-2 break-words text-sm leading-relaxed">
                             <span className="shrink-0 font-medium">{choice.label}.</span>
                             <QuizReadableText className="min-w-0 flex-1" text={choice.text} formatMath={bankFormatsMath(item)} />
