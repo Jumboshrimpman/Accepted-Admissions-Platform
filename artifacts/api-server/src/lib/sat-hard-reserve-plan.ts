@@ -120,6 +120,99 @@ export function decideHardReserveWrite(
   return live ? "keep" : "create";
 }
 
+export const HARD_CHALLENGE_FOLD_ACTION = "session_curriculum.hard_challenge_in_session";
+
+export type HardChallengeAssignmentRow = {
+  id: string;
+  title?: string | null;
+  status?: string | null;
+  hardChallengeReserve?: boolean | null;
+  attemptCount?: number | null;
+  createdAt?: Date | string | number | null;
+};
+
+/**
+ * Background setup never publishes the in-session quiz and never attaches
+ * hard questions. A missing quiz becomes an empty draft. The hard set is
+ * attached later, in the tutor's release transaction.
+ */
+export function planHardChallengeWrite(
+  during: readonly HardChallengeAssignmentRow[],
+):
+  | { action: "keep-reserve"; assignmentId: string }
+  | { action: "leave-closed"; assignmentId: string }
+  | { action: "hold"; assignmentId: string }
+  | { action: "create-draft"; assignmentId: null } {
+  const live = during.filter((row) => (row.status ?? "").trim().toLowerCase() !== "archived");
+  const reserve = live.find((row) => isHardChallengeReserve(row));
+  if (reserve) return { action: "keep-reserve", assignmentId: reserve.id };
+  const primary = resolveDuringSessionAssignment(live);
+  if (!primary) return { action: "create-draft", assignmentId: null };
+  const attempts = Number(primary.attemptCount ?? 0);
+  const status = (primary.status ?? "").trim().toLowerCase();
+  if ((Number.isFinite(attempts) && attempts > 0) || status === "completed") {
+    return { action: "leave-closed", assignmentId: primary.id };
+  }
+  return { action: "hold", assignmentId: primary.id };
+}
+
+/** A hard-challenge write is allowed only when the whole target was filled. */
+export function hardChallengeSelectionIsComplete(input: {
+  selected: number;
+  target: number;
+  shortfall: number;
+}): boolean {
+  return input.target > 0 && input.shortfall === 0 && input.selected === input.target;
+}
+
+/**
+ * The official in-session target (often 20) or a curated 15-question hard set
+ * is already the session's one quiz. Extra hard-challenge items are not added.
+ */
+export function inSessionQuizIsFullHardSet(input: {
+  questionCount: number;
+  hardSourceKeyCount: number;
+  inSessionTarget: number;
+  curatedHardCount?: number;
+  curatedFullCount?: number;
+}): boolean {
+  if (input.questionCount <= 0 || input.hardSourceKeyCount !== input.questionCount) return false;
+  if (input.inSessionTarget > 0 && input.questionCount >= input.inSessionTarget) return true;
+  const curatedFull = input.curatedFullCount ?? 0;
+  return (
+    curatedFull > 0 &&
+    input.curatedHardCount === input.questionCount &&
+    input.questionCount >= curatedFull
+  );
+}
+
+/** Planned hard-challenge keys that are not already on the student's quizzes. */
+export function hardChallengeKeysToAttach(
+  plannedSourceKeys: readonly string[],
+  presentSourceKeys: ReadonlySet<string>,
+): string[] {
+  const seen = new Set<string>();
+  const missing: string[] = [];
+  for (const key of plannedSourceKeys) {
+    const trimmed = key.trim();
+    if (!trimmed || seen.has(trimmed) || presentSourceKeys.has(trimmed)) continue;
+    seen.add(trimmed);
+    missing.push(trimmed);
+  }
+  return missing;
+}
+
+export function hardChallengeSourceKeysFromMetadata(metadata: unknown): string[] | null {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  const keys = (metadata as { sourceKeys?: unknown }).sourceKeys;
+  if (!Array.isArray(keys)) return null;
+  const parsed = hardChallengeKeysToAttach(
+    keys.filter((key): key is string => typeof key === "string"),
+    new Set(),
+  );
+  return parsed.length > 0 ? parsed : null;
+}
+
 /**
  * Seeded draw from the renderable hard bank.
  * Official SAT extracts only. Short pools are returned as-is with a shortfall.

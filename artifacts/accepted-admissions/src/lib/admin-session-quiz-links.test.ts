@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 // @ts-expect-error Node's strip-types test runner resolves the source extension directly.
-import { adminSessionQuizLinks } from "./admin-session-quiz-links.ts";
+import { adminSessionQuizLinks, inSessionQuizIdForEditing } from "./admin-session-quiz-links.ts";
 
 test("admin session quiz links: pre-work, in-session, reserve rows with open links", () => {
   const links = adminSessionQuizLinks([
@@ -19,6 +19,51 @@ test("admin session quiz links: pre-work, in-session, reserve rows with open lin
   assert.equal(links[2].openLabel, "Open reserve set");
   assert.match(links[0].adminHref, /^\/admin\/curriculum\?/);
   assert.match(links[0].adminHref, /quiz=p/);
+});
+
+test("add-question buttons write to the one in-session quiz", () => {
+  const practice = {
+    id: "practice",
+    title: "Hard SAT in-session (20) — SAT",
+    deliveryPhase: "during_session",
+    status: "published",
+  };
+  const reserve = {
+    id: "reserve",
+    title: "Hard challenge set (5) — SAT",
+    deliveryPhase: "during_session",
+    status: "draft",
+  };
+  assert.equal(inSessionQuizIdForEditing([reserve, practice], null), "practice");
+  assert.equal(inSessionQuizIdForEditing([reserve, practice], "reserve"), "practice");
+  assert.equal(inSessionQuizIdForEditing([reserve, practice], "practice"), "practice");
+  assert.equal(inSessionQuizIdForEditing([practice], null), "practice");
+  assert.equal(inSessionQuizIdForEditing([reserve], null), "reserve");
+  const michelleReserve = {
+    id: "michelle-reserve",
+    title: "Nov 29 In-session SAT Math Reserve (Hard) — Michelle x Xavier",
+    deliveryPhase: "during_session",
+    status: "draft",
+  };
+  const michelleInSession = {
+    id: "michelle-in-session",
+    title: "Nov 29 In-session SAT Math (Hard) — Michelle x Xavier",
+    deliveryPhase: "during_session",
+    status: "published",
+  };
+  assert.equal(
+    inSessionQuizIdForEditing([michelleReserve, michelleInSession], null),
+    "michelle-in-session",
+  );
+  assert.equal(inSessionQuizIdForEditing([michelleInSession], null), "michelle-in-session");
+  assert.equal(inSessionQuizIdForEditing([reserve], ""), "reserve");
+  assert.equal(
+    inSessionQuizIdForEditing(
+      [{ id: "old", title: "Hard challenge set (5) — SAT", deliveryPhase: "during_session", status: "archived" }, practice],
+      null,
+    ),
+    "practice",
+  );
 });
 
 test("admin session quiz links: empty and missing fields", () => {

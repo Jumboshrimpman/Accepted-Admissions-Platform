@@ -11,8 +11,13 @@ import {
   HARD_RESERVE_MAX,
   decideHardReserveWrite,
   duringSessionAcceptsSessionWork,
+  hardChallengeKeysToAttach,
+  hardChallengeSelectionIsComplete,
   hardChallengeSetTitle,
+  hardChallengeSourceKeysFromMetadata,
   hardChallengeTitleIsPrework,
+  inSessionQuizIsFullHardSet,
+  planHardChallengeWrite,
   resolveDuringSessionAssignment,
   selectHardReserve,
   type HardReserveCandidate,
@@ -127,7 +132,7 @@ test("the same session id reproduces the reserve and a different session id does
   );
 });
 
-test("a second run keeps the existing reserve instead of creating another", () => {
+test("a second run keeps an existing reserve and new sessions attach to the one quiz", () => {
   const title = hardChallengeSetTitle(5, "Taito’s SAT Session with Eunice");
   assert.equal(
     decideHardReserveWrite([
@@ -143,14 +148,148 @@ test("a second run keeps the existing reserve instead of creating another", () =
     ]),
     "create",
   );
+  assert.deepEqual(
+    planHardChallengeWrite([
+      {
+        id: "reserve",
+        title,
+        status: "draft",
+        hardChallengeReserve: true,
+        attemptCount: 0,
+      },
+      {
+        id: "practice",
+        title: "During session practice — Taito’s SAT Session with Eunice",
+        status: "published",
+        hardChallengeReserve: false,
+        attemptCount: 0,
+      },
+    ]),
+    { action: "keep-reserve", assignmentId: "reserve" },
+  );
+  assert.deepEqual(
+    planHardChallengeWrite([
+      {
+        id: "practice",
+        title: "Hard SAT in-session (20) — Taito’s SAT Session with Eunice",
+        status: "published",
+        hardChallengeReserve: false,
+        attemptCount: 0,
+      },
+    ]),
+    { action: "hold", assignmentId: "practice" },
+  );
+  assert.deepEqual(
+    planHardChallengeWrite([
+      {
+        id: "draft",
+        title: "During session practice — Taito’s SAT Session with Eunice",
+        status: "draft",
+        hardChallengeReserve: false,
+        attemptCount: 0,
+      },
+    ]),
+    { action: "hold", assignmentId: "draft" },
+  );
+  assert.equal(
+    hardChallengeSelectionIsComplete({ selected: 5, target: 5, shortfall: 0 }),
+    true,
+  );
+  assert.equal(
+    hardChallengeSelectionIsComplete({ selected: 3, target: 5, shortfall: 2 }),
+    false,
+  );
+  assert.equal(
+    inSessionQuizIsFullHardSet({ questionCount: 20, hardSourceKeyCount: 20, inSessionTarget: 20 }),
+    true,
+  );
+  assert.equal(
+    inSessionQuizIsFullHardSet({
+      questionCount: 15,
+      hardSourceKeyCount: 15,
+      inSessionTarget: 20,
+      curatedHardCount: 15,
+      curatedFullCount: 15,
+    }),
+    true,
+  );
+  assert.equal(
+    inSessionQuizIsFullHardSet({ questionCount: 5, hardSourceKeyCount: 5, inSessionTarget: 20 }),
+    false,
+  );
+  assert.deepEqual(
+    planHardChallengeWrite([
+      {
+        id: "practice",
+        title: "Hard SAT in-session (20) — Taito’s SAT Session with Eunice",
+        status: "published",
+        hardChallengeReserve: false,
+        attemptCount: 1,
+      },
+    ]),
+    { action: "leave-closed", assignmentId: "practice" },
+  );
+  assert.deepEqual(
+    planHardChallengeWrite([
+      {
+        id: "done",
+        title: "Hard SAT in-session (20) — Taito’s SAT Session with Eunice",
+        status: "completed",
+        hardChallengeReserve: false,
+        attemptCount: 0,
+      },
+    ]),
+    { action: "leave-closed", assignmentId: "done" },
+  );
+  assert.deepEqual(planHardChallengeWrite([]), { action: "create-draft", assignmentId: null });
+  assert.deepEqual(
+    hardChallengeKeysToAttach(["sat-hard-1", "sat-hard-2", "sat-hard-1"], new Set(["sat-hard-2"])),
+    ["sat-hard-1"],
+  );
+  assert.deepEqual(
+    hardChallengeSourceKeysFromMetadata({ sourceKeys: ["sat-hard-9", "  ", "sat-hard-9"] }),
+    ["sat-hard-9"],
+  );
+  assert.equal(hardChallengeSourceKeysFromMetadata({ sourceKeys: [] }), null);
   const source = readFileSync(new URL("./sat-hard-reserve.ts", import.meta.url), "utf8");
   const plan = readFileSync(new URL("./sat-hard-reserve-plan.ts", import.meta.url), "utf8");
-  assert.match(source, /decideHardReserveWrite\(during\) === "keep"/);
-  assert.match(source, /unattemptedReserveNeedsSectionRefresh/);
-  assert.match(source, /Number\(count \?\? 0\) > 0\) return false/);
+  assert.match(source, /planHardChallengeWrite\(during\)/);
+  assert.match(source, /planHardChallengeWrite\(live\)/);
+  assert.match(source, /sessionMeetingHasStarted\(session\.dateTime\)/);
+  assert.match(source, /lockedSessionHasStarted/);
+  assert.match(source, /hardChallengeSelectionIsComplete/);
+  assert.match(source, /quizIsFullHardSet/);
+  const materializeAt = source.lastIndexOf("materializeHardSatQuestion");
+  assert.ok(source.indexOf("if (!hardChallengeSelectionIsComplete") < materializeAt);
+  assert.ok(source.lastIndexOf("quizIsFullHardSet") < materializeAt);
+  const ensureBody = source.slice(
+    source.indexOf("export async function ensureHardChallengeReserve"),
+    source.indexOf("export async function attachHardChallengeOnRelease"),
+  );
+  const releaseBody = source.slice(source.indexOf("export async function attachHardChallengeOnRelease"));
+  assert.match(ensureBody, /status: "draft"/);
+  assert.match(ensureBody, /sessionMeetingHasStarted\(session\.dateTime\)/);
+  assert.match(ensureBody, /lockedSessionHasStarted/);
+  assert.doesNotMatch(ensureBody, /status: "published"/);
+  assert.doesNotMatch(releaseBody, /sessionMeetingHasStarted/);
+  assert.doesNotMatch(releaseBody, /lockedSessionHasStarted/);
+  assert.match(releaseBody, /for update/);
+  assert.match(releaseBody, /wasDraft/);
+  assert.match(source, /export async function attachHardChallengeOnRelease/);
+  const platform = readFileSync(new URL("../routes/platform.ts", import.meta.url), "utf8");
+  assert.match(platform, /attachHardChallengeOnRelease/);
+  assert.match(source, /hardChallengeReserve: false/);
+  assert.doesNotMatch(source, /hardChallengeReserve: true/);
   assert.doesNotMatch(source, /archiveUnattempted/);
   assert.doesNotMatch(source, /Math\.random/);
   assert.doesNotMatch(plan, /Math\.random/);
+  const prep = readFileSync(new URL("./session-curriculum-prep.ts", import.meta.url), "utf8");
+  const wrapper = prep.slice(prep.indexOf("export async function prepareSessionCurriculum"));
+  assert.match(wrapper, /finally/);
+  assert.match(wrapper, /ensureHardChallengeReserve\(session\)/);
+  assert.ok(
+    wrapper.indexOf("buildSessionCurriculum") < wrapper.indexOf("ensureHardChallengeReserve"),
+  );
 });
 
 test("a short hard pool records a shortfall and does not pad", () => {
