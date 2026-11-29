@@ -262,9 +262,19 @@ test("a second run keeps an existing reserve and new sessions attach to the one 
   const materializeAt = source.lastIndexOf("materializeHardSatQuestion");
   assert.ok(source.indexOf("if (!hardChallengeSelectionIsComplete") < materializeAt);
   assert.ok(source.lastIndexOf("quizIsFullHardSet") < materializeAt);
-  assert.match(source, /status: "draft"/);
-  assert.doesNotMatch(source, /publish-and-attach/);
-  assert.doesNotMatch(source, /status: "published"/);
+  const ensureBody = source.slice(
+    source.indexOf("export async function ensureHardChallengeReserve"),
+    source.indexOf("export async function attachHardChallengeOnRelease"),
+  );
+  const releaseBody = source.slice(source.indexOf("export async function attachHardChallengeOnRelease"));
+  assert.match(ensureBody, /status: "draft"/);
+  assert.match(ensureBody, /sessionMeetingHasStarted\(session\.dateTime\)/);
+  assert.match(ensureBody, /lockedSessionHasStarted/);
+  assert.doesNotMatch(ensureBody, /status: "published"/);
+  assert.doesNotMatch(releaseBody, /sessionMeetingHasStarted/);
+  assert.doesNotMatch(releaseBody, /lockedSessionHasStarted/);
+  assert.match(releaseBody, /for update/);
+  assert.match(releaseBody, /wasDraft/);
   assert.match(source, /export async function attachHardChallengeOnRelease/);
   const platform = readFileSync(new URL("../routes/platform.ts", import.meta.url), "utf8");
   assert.match(platform, /attachHardChallengeOnRelease/);

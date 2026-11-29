@@ -6,6 +6,7 @@ import {
   adminNotificationsTable,
   assignmentQuestionsTable,
   assignmentsTable,
+  attemptsTable,
   auditLogsTable,
   bankQuestionsTable,
   coursesTable,
@@ -553,10 +554,6 @@ test("releasing a draft attaches the full hard set in the same transaction", asy
     assert.equal(held.action, "kept");
     assert.equal(held.questionCount, 0);
     const result = await db.transaction(async (tx) => {
-      await tx
-        .update(assignmentsTable)
-        .set({ status: "published" })
-        .where(eq(assignmentsTable.id, draft!.id));
       return attachHardChallengeOnRelease(tx as unknown as typeof db, session!, draft!.id);
     });
     assert.equal(result.action, "created");
@@ -634,10 +631,6 @@ test("a partial hard-challenge pool writes nothing onto the in-session quiz", as
     const held = await ensureHardChallengeReserve(session!);
     assert.equal(held.action, "kept");
     const result = await db.transaction(async (tx) => {
-      await tx
-        .update(assignmentsTable)
-        .set({ status: "published" })
-        .where(eq(assignmentsTable.id, draft!.id));
       return attachHardChallengeOnRelease(tx as unknown as typeof db, session!, draft!.id);
     });
     assert.equal(result.action, "shortfall");
@@ -653,6 +646,151 @@ test("a partial hard-challenge pool writes nothing onto the in-session quiz", as
     assert.equal(row?.status, "published");
     assert.equal(Number(count ?? 0), 0);
   } finally {
+    await cleanupGuardFixture({
+      sessionId: session!.id,
+      courseId: course!.id,
+      studentId: student!.id,
+      collectionId: collection.id,
+    });
+  }
+});
+
+test("releasing during a session that has already started still attaches the full hard set", async () => {
+  const suffix = randomUUID();
+  const collection = await seedOfficialHardTail(`started-${suffix}`, 5);
+  const [student] = await db
+    .insert(usersTable)
+    .values({
+      clerkUserId: `started-release-${suffix}`,
+      email: `started-release-${suffix}@example.invalid`,
+      displayName: "Started Release",
+      role: "student",
+    })
+    .returning();
+  const [course] = await db
+    .insert(coursesTable)
+    .values({ title: `Started release ${suffix}`, subject: "SAT", term: "Fall 2026", status: "active" })
+    .returning();
+  const [session] = await db
+    .insert(sessionsTable)
+    .values({
+      courseId: course!.id,
+      clientUserId: student!.id,
+      dateTime: new Date("2020-06-01T15:00:00.000Z"),
+      timezone: "America/New_York",
+      subject: "SAT",
+      title: "Started SAT Session",
+      status: "published",
+      bookingStatus: "confirmed",
+    })
+    .returning();
+  const [draft] = await db
+    .insert(assignmentsTable)
+    .values({
+      courseId: course!.id,
+      sessionId: session!.id,
+      deliveryPhase: "during_session",
+      title: "During session practice — Started SAT Session",
+      subject: "SAT",
+      instructions: "Draft practice.",
+      status: "draft",
+      timeLimitMinutes: 30,
+      maxAttempts: 1,
+      hardChallengeReserve: false,
+    })
+    .returning();
+  try {
+    const result = await db.transaction(async (tx) => {
+      return attachHardChallengeOnRelease(tx as unknown as typeof db, session!, draft!.id);
+    });
+    assert.equal(result.action, "created");
+    assert.equal(result.questionCount, 5);
+    const again = await db.transaction(async (tx) => {
+      return attachHardChallengeOnRelease(tx as unknown as typeof db, session!, draft!.id);
+    });
+    assert.equal(again.action, "skipped");
+    const [row] = await db
+      .select({ status: assignmentsTable.status })
+      .from(assignmentsTable)
+      .where(eq(assignmentsTable.id, draft!.id));
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(assignmentQuestionsTable)
+      .where(eq(assignmentQuestionsTable.assignmentId, draft!.id));
+    assert.equal(row?.status, "published");
+    assert.equal(Number(count ?? 0), 5);
+  } finally {
+    await cleanupGuardFixture({
+      sessionId: session!.id,
+      courseId: course!.id,
+      studentId: student!.id,
+      collectionId: collection.id,
+    });
+  }
+});
+
+test("a draft that already has an attempt is published without hard questions", async () => {
+  const suffix = randomUUID();
+  const collection = await seedOfficialHardTail(`attempted-${suffix}`, 5);
+  const [student] = await db
+    .insert(usersTable)
+    .values({
+      clerkUserId: `attempted-release-${suffix}`,
+      email: `attempted-release-${suffix}@example.invalid`,
+      displayName: "Attempted Release",
+      role: "student",
+    })
+    .returning();
+  const [course] = await db
+    .insert(coursesTable)
+    .values({ title: `Attempted release ${suffix}`, subject: "SAT", term: "Fall 2026", status: "active" })
+    .returning();
+  const [session] = await db
+    .insert(sessionsTable)
+    .values({
+      courseId: course!.id,
+      clientUserId: student!.id,
+      dateTime: new Date("2020-07-01T15:00:00.000Z"),
+      timezone: "America/New_York",
+      subject: "SAT",
+      title: "Attempted SAT Session",
+      status: "published",
+      bookingStatus: "confirmed",
+    })
+    .returning();
+  const [draft] = await db
+    .insert(assignmentsTable)
+    .values({
+      courseId: course!.id,
+      sessionId: session!.id,
+      deliveryPhase: "during_session",
+      title: "During session practice — Attempted SAT Session",
+      subject: "SAT",
+      instructions: "Draft practice.",
+      status: "draft",
+      timeLimitMinutes: 30,
+      maxAttempts: 1,
+      hardChallengeReserve: false,
+    })
+    .returning();
+  await db.insert(attemptsTable).values({ assignmentId: draft!.id, userId: student!.id });
+  try {
+    const result = await db.transaction(async (tx) => {
+      return attachHardChallengeOnRelease(tx as unknown as typeof db, session!, draft!.id);
+    });
+    assert.equal(result.action, "skipped");
+    const [row] = await db
+      .select({ status: assignmentsTable.status })
+      .from(assignmentsTable)
+      .where(eq(assignmentsTable.id, draft!.id));
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(assignmentQuestionsTable)
+      .where(eq(assignmentQuestionsTable.assignmentId, draft!.id));
+    assert.equal(row?.status, "published");
+    assert.equal(Number(count ?? 0), 0);
+  } finally {
+    await db.delete(attemptsTable).where(eq(attemptsTable.assignmentId, draft!.id));
     await cleanupGuardFixture({
       sessionId: session!.id,
       courseId: course!.id,

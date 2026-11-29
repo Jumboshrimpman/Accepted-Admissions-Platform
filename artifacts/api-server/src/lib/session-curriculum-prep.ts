@@ -32,6 +32,7 @@ import { isStudentUsableServedQuestion } from "./sat-bank-diagnostic-quality";
 import { raisePreworkVisibilityAlertForSession } from "./prework-visibility";
 import {
   duringSessionAcceptsSessionWork,
+  attachHardChallengeOnRelease,
   ensureHardChallengeReserve,
   resolveDuringSessionAssignment,
 } from "./sat-hard-reserve";
@@ -121,12 +122,42 @@ async function attachQuestions(
     attached += 1;
   }
   if (attached > 0) {
+    await releaseDraftDuringSession(assignmentId);
     await db
       .update(assignmentsTable)
       .set({ status: "published" })
       .where(eq(assignmentsTable.id, assignmentId));
   }
   return attached;
+}
+
+async function releaseDraftDuringSession(assignmentId: string): Promise<void> {
+  const [assignment] = await db
+    .select({
+      status: assignmentsTable.status,
+      deliveryPhase: assignmentsTable.deliveryPhase,
+      sessionId: assignmentsTable.sessionId,
+    })
+    .from(assignmentsTable)
+    .where(eq(assignmentsTable.id, assignmentId))
+    .limit(1);
+  if (
+    !assignment ||
+    assignment.deliveryPhase !== "during_session" ||
+    assignment.status !== "draft" ||
+    !assignment.sessionId
+  ) {
+    return;
+  }
+  const [session] = await db
+    .select()
+    .from(sessionsTable)
+    .where(eq(sessionsTable.id, assignment.sessionId))
+    .limit(1);
+  if (!session) return;
+  await db.transaction(async (tx) => {
+    await attachHardChallengeOnRelease(tx as unknown as typeof db, session, assignmentId);
+  });
 }
 
 async function ensurePrepBlock(
@@ -250,6 +281,7 @@ async function copyHomeworkIntoDuringSession(
     attached += 1;
   }
   if (attached > 0 || source.length > 0) {
+    await releaseDraftDuringSession(duringId);
     await db
       .update(assignmentsTable)
       .set({
@@ -425,6 +457,7 @@ async function publishPracticeFromHomeworkMisses(
   const metaChanged =
     current?.title !== IN_SESSION_PRACTICE_TITLE || current.status !== "published";
   if (questionsChanged || metaChanged) {
+    await releaseDraftDuringSession(duringId);
     await db
       .update(assignmentsTable)
       .set({
@@ -491,6 +524,7 @@ async function attachHardBank(
     .map((question) => question.id);
   const attached = await attachQuestions(duringId, candidates);
   if (attached > 0 || (await assignmentQuestionCount(duringId)) > 0) {
+    await releaseDraftDuringSession(duringId);
     await db
       .update(assignmentsTable)
       .set({

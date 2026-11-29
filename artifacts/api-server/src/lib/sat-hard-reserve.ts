@@ -98,8 +98,8 @@ async function loadOfficialHardReservePool(): Promise<HardReserveCandidate[]> {
   return selected;
 }
 
-async function sourceKeysOnSession(sessionId: string): Promise<Set<string>> {
-  const assignments = await db
+async function sourceKeysOnSession(sessionId: string, client: SqlClient = db): Promise<Set<string>> {
+  const assignments = await client
     .select({ id: assignmentsTable.id })
     .from(assignmentsTable)
     .where(
@@ -222,6 +222,7 @@ async function quizIsFullHardSet(
     clientUserId?: string | null;
   },
   assignmentId: string,
+  client: SqlClient = db,
 ): Promise<boolean> {
   const parsed = session.dateTime ? new Date(session.dateTime) : null;
   if (!parsed || Number.isNaN(parsed.getTime())) return false;
@@ -232,13 +233,13 @@ async function quizIsFullHardSet(
     timezone: session.timezone,
     clientUserId: session.clientUserId,
   });
-  const questionCount = await assignmentQuestionCount(assignmentId);
+  const questionCount = await assignmentQuestionCount(assignmentId, client);
   const keys = await sourceKeysForAssignment(assignmentId);
   if (keys.length !== questionCount) return false;
   const rows =
     keys.length === 0
       ? []
-      : await db
+      : await client
           .select()
           .from(bankQuestionsTable)
           .where(inArray(bankQuestionsTable.sourceKey, keys));
@@ -372,9 +373,10 @@ type HardChallengeSession = {
 };
 
 /**
- * Attach the full hard-challenge set while the tutor publishes the in-session quiz.
- * The caller sets status to published in this same transaction. A draft is refused,
- * a short pool writes nothing, and a session that has already started is skipped.
+ * Publish a draft in-session quiz and attach the full hard-challenge set.
+ * Only the draft-to-published transition attaches. A quiz that already has an
+ * attempt is published without new hard questions. A short pool writes nothing.
+ * Releasing during the meeting still attaches; background setup does not.
  */
 export async function attachHardChallengeOnRelease(
   client: SqlClient,
@@ -389,13 +391,7 @@ export async function attachHardChallengeOnRelease(
     shortfall: 0,
     target,
   };
-  if (normalizedSessionSubject(session.subject) !== "SAT") return skipped;
-  if (skipsAutoPrework(session)) return skipped;
-  if (sessionMeetingHasStarted(session.dateTime)) return skipped;
-
-  await client.execute(sql`select id from sessions where id = ${session.id} for update`);
-  if (await lockedSessionHasStarted(client, session.id)) return skipped;
-
+  await client.execute(sql`select id from assignments where id = ${assignmentId} for update`);
   const [assignment] = await client
     .select({
       id: assignmentsTable.id,
@@ -412,8 +408,7 @@ export async function attachHardChallengeOnRelease(
     !assignment ||
     assignment.sessionId !== session.id ||
     assignment.deliveryPhase !== "during_session" ||
-    isHardChallengeReserve(assignment) ||
-    (assignment.status ?? "").trim().toLowerCase() !== "published"
+    isHardChallengeReserve(assignment)
   ) {
     return skipped;
   }
@@ -421,12 +416,19 @@ export async function attachHardChallengeOnRelease(
     .select({ count: sql<number>`count(*)` })
     .from(attemptsTable)
     .where(eq(attemptsTable.assignmentId, assignmentId));
+  const wasDraft = (assignment.status ?? "").trim().toLowerCase() === "draft";
+  if (!wasDraft) return skipped;
+  await client
+    .update(assignmentsTable)
+    .set({ status: "published" })
+    .where(eq(assignmentsTable.id, assignmentId));
   if (Number(attemptRows ?? 0) > 0) return skipped;
-  if (await quizIsFullHardSet(session, assignmentId)) {
+  if (normalizedSessionSubject(session.subject) !== "SAT" || skipsAutoPrework(session)) return skipped;
+  if (await quizIsFullHardSet(session, assignmentId, client)) {
     return {
       action: "kept",
       assignmentId,
-      questionCount: await assignmentQuestionCount(assignmentId),
+      questionCount: await assignmentQuestionCount(assignmentId, client),
       shortfall: 0,
       target,
     };
@@ -457,7 +459,7 @@ export async function attachHardChallengeOnRelease(
           questionIds: new Set<string>(),
           fingerprints: new Set<string>(),
         };
-    const onSession = await sourceKeysOnSession(session.id);
+    const onSession = await sourceKeysOnSession(session.id, client);
     const exclude = new Set<string>([...seen.sourceKeys, ...onSession]);
     const pool = await loadOfficialHardReservePool();
     const unseenPool = filterUnseenBankItems(pool, {
@@ -489,7 +491,7 @@ export async function attachHardChallengeOnRelease(
     };
   }
 
-  const presentKeys = await sourceKeysOnSession(session.id);
+  const presentKeys = await sourceKeysOnSession(session.id, client);
   const missingKeys = new Set(
     hardChallengeKeysToAttach(
       planned.map((item) => item.sourceKey),
@@ -551,8 +553,8 @@ export async function attachHardChallengeOnRelease(
   };
 }
 
-async function assignmentQuestionCount(assignmentId: string): Promise<number> {
-  const [{ count }] = await db
+async function assignmentQuestionCount(assignmentId: string, client: SqlClient = db): Promise<number> {
+  const [{ count }] = await client
     .select({ count: sql<number>`count(*)` })
     .from(assignmentQuestionsTable)
     .where(eq(assignmentQuestionsTable.assignmentId, assignmentId));

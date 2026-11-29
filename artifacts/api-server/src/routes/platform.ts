@@ -8238,10 +8238,6 @@ router.post(
         .limit(1);
       if (assignment.deliveryPhase === "during_session") {
         await db.transaction(async (tx) => {
-          await tx
-            .update(assignmentsTable)
-            .set({ status: "published" })
-            .where(eq(assignmentsTable.id, assignment.id));
           await attachHardChallengeOnRelease(tx as unknown as typeof db, session, assignment.id);
         });
       }
@@ -13264,7 +13260,9 @@ router.patch(
         return;
       }
     }
-    const [updated] = await db.update(assignmentsTable).set({
+    const nextPhase = body.data.deliveryPhase ?? existing.deliveryPhase;
+    const nextStatus = body.data.status ?? existing.status;
+    const assignmentPatch = {
       courseId,
       sessionId,
       ...(body.data.deliveryPhase === undefined ? {} : { deliveryPhase: body.data.deliveryPhase }),
@@ -13275,7 +13273,25 @@ router.patch(
       ...(body.data.deadline === undefined ? {} : { deadline: body.data.deadline }),
       ...(body.data.timeLimitMinutes === undefined ? {} : { timeLimitMinutes: body.data.timeLimitMinutes }),
       ...(body.data.maxAttempts === undefined ? {} : { maxAttempts: body.data.maxAttempts }),
-    }).where(eq(assignmentsTable.id, existing.id)).returning();
+    };
+    const releasingDuringDraft =
+      existing.status === "draft" &&
+      nextStatus === "published" &&
+      nextPhase === "during_session" &&
+      Boolean(sessionId);
+    const [updated] = releasingDuringDraft && sessionId
+      ? await db.transaction(async (tx) => {
+          const [session] = await tx
+            .select()
+            .from(sessionsTable)
+            .where(eq(sessionsTable.id, sessionId))
+            .limit(1);
+          if (session) {
+            await attachHardChallengeOnRelease(tx as unknown as typeof db, session, existing.id);
+          }
+          return tx.update(assignmentsTable).set(assignmentPatch).where(eq(assignmentsTable.id, existing.id)).returning();
+        })
+      : await db.update(assignmentsTable).set(assignmentPatch).where(eq(assignmentsTable.id, existing.id)).returning();
     await db.insert(auditLogsTable).values({
       actorUserId: req.appUser!.id,
       action: updated!.status === "archived" ? "assignment.archived" : "assignment.updated",
@@ -16206,13 +16222,25 @@ router.post(
       res.status(409).json({ error: "Attempt limit reached" });
       return;
     }
-    const [attempt] = await db
-      .insert(attemptsTable)
-      .values({ assignmentId: assignment.id, userId: req.appUser!.id })
-      .returning();
-    await db
-      .insert(timerEventsTable)
-      .values({ attemptId: attempt.id, type: "started" });
+    const [attempt] = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from assignments where id = ${assignment.id} for update`);
+      const [locked] = await tx
+        .select({ status: assignmentsTable.status })
+        .from(assignmentsTable)
+        .where(eq(assignmentsTable.id, assignment.id))
+        .limit(1);
+      if (!locked || locked.status !== "published") return [];
+      const [created] = await tx
+        .insert(attemptsTable)
+        .values({ assignmentId: assignment.id, userId: req.appUser!.id })
+        .returning();
+      await tx.insert(timerEventsTable).values({ attemptId: created!.id, type: "started" });
+      return [created!];
+    });
+    if (!attempt) {
+      res.status(409).json({ error: "This assignment is not available to start" });
+      return;
+    }
     res.status(201).json(StartAttemptResponse.parse(await attemptShape(attempt.id)));
   },
 );
@@ -17743,12 +17771,13 @@ router.post(
         .where(eq(sessionsTable.id, assignment.sessionId))
         .limit(1);
       await db.transaction(async (tx) => {
-        await tx
-          .update(assignmentsTable)
-          .set({ status: "published" })
-          .where(eq(assignmentsTable.id, assignment.id));
         if (linkedSession) {
           await attachHardChallengeOnRelease(tx as unknown as typeof db, linkedSession, assignment.id);
+        } else {
+          await tx
+            .update(assignmentsTable)
+            .set({ status: "published" })
+            .where(eq(assignmentsTable.id, assignment.id));
         }
       });
     }
@@ -18036,10 +18065,6 @@ router.patch(
             position: body.data.position ?? Number(count),
           })
           .onConflictDoNothing();
-        await tx
-          .update(assignmentsTable)
-          .set({ status: "published" })
-          .where(eq(assignmentsTable.id, assignment.id));
         await attachHardChallengeOnRelease(tx as unknown as typeof db, record.session, assignment.id);
       });
     }
