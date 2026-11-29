@@ -55,6 +55,7 @@ export type ReminderPreworkAttempt = {
 
 export type ReminderPreworkAssignment = {
   id: string;
+  sessionId?: string | null;
   title: string;
   deliveryPhase?: string | null;
   status?: string | null;
@@ -183,7 +184,9 @@ function statusCopy(input: {
 function listedPrework(
   assignment: ReminderPreworkAssignment,
   studentUserId: string,
+  sessionId: string,
 ): boolean {
+  if (!assignment.sessionId || assignment.sessionId !== sessionId) return false;
   if ((assignment.deliveryPhase ?? "before_session") !== "before_session") return false;
   if ((assignment.status ?? "").trim().toLowerCase() !== "published") return false;
   if (assignment.resolved) return false;
@@ -200,12 +203,13 @@ function listedPrework(
  */
 export function summarizeSessionReminderPrework(input: {
   studentUserId: string;
+  sessionId: string;
   assignments: readonly ReminderPreworkAssignment[];
 }): SessionReminderPreworkSummary {
   const items: SessionReminderPreworkItem[] = [];
   let total = 0;
   for (const assignment of input.assignments) {
-    if (!listedPrework(assignment, input.studentUserId)) continue;
+    if (!listedPrework(assignment, input.studentUserId, input.sessionId)) continue;
     const countable = assignment.questions.filter((question, index) =>
       sessionReminderQuestionCounts(question, index),
     );

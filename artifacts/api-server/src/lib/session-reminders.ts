@@ -6,8 +6,9 @@
  * otherwise the built-in allowlist. The tutor on each of those sessions is
  * included. Parent and viewer accounts are not recipients.
  *
- * Sophia Sleiman keeps the reminder behavior shipped in #268: Abu Dhabi time
- * plus ET, the wide 1–24 hour day-before window, and the original sign-off.
+ * Sophia Sleiman keeps the #268 send window (more than 1 hour and at most 24
+ * hours, including a late booking). The clock and today/tomorrow wording use
+ * each recipient's timezone for every student and tutor.
  * SESSION_REMINDERS_ENABLED=false turns off every other student and tutor
  * reminder and leaves Sophia's alone.
  */
@@ -15,7 +16,7 @@
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
 import { MICHELLE_MAKAREM_CLERK_USER_ID, MICHELLE_MAKAREM_EMAIL } from "./calendar-pair-attendees.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
-import { firstNameFromDisplayName, formatBookingDuration, formatBookingWhen, resolvedStoredMeetUrl, STUDENT_BOOKING_CONFIRMATION_PORTAL_URL } from "./booking-student-email.ts";
+import { firstNameFromDisplayName, formatBookingDuration, resolvedStoredMeetUrl, STUDENT_BOOKING_CONFIRMATION_PORTAL_URL } from "./booking-student-email.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
 import { formatPreworkInstant } from "./prework-reminders.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
@@ -47,9 +48,7 @@ export const SESSION_REMINDER_ONE_DAY_HOURS = 24;
 export const SESSION_REMINDER_DAY_BEFORE_MIN_HOURS = 23;
 export const SESSION_REMINDER_ONE_HOUR_HOURS = 1;
 export const SESSION_REMINDER_FALLBACK_TIMEZONE = "America/New_York";
-export const SESSION_REMINDER_SIGN_OFF_NAME = "Sama";
-export const SESSION_REMINDER_SIGN_OFF_SITE = "acceptedadmissions.org";
-export const SESSION_REMINDER_LEGACY_SIGN_OFF = "— Accepted Admissions";
+export const SESSION_REMINDER_SIGN_OFF = "Accepted Admissions";
 
 export type SessionReminderKind = "1_day" | "1_hour";
 export type SessionReminderAudience = "student" | "tutor";
@@ -147,13 +146,13 @@ function isValidIanaTimeZone(value: string): boolean {
  * A saved zone counts only when the user (or an admin) set it.
  * `timezone_source = default` is the placeholder, so the email says ET.
  */
+/** Recipient zone when it is a real IANA name. Otherwise Eastern Time. */
 export function sessionReminderTimezone(input: {
   timezone?: string | null;
   timezoneSource?: string | null;
 }): string {
-  const source = (input.timezoneSource ?? "default").trim().toLowerCase();
   const zone = (input.timezone ?? "").trim();
-  if (source !== "default" && isValidIanaTimeZone(zone)) return zone;
+  if (isValidIanaTimeZone(zone)) return zone;
   return SESSION_REMINDER_FALLBACK_TIMEZONE;
 }
 
@@ -313,6 +312,22 @@ export function sessionReminderDayWord(
   return null;
 }
 
+/** "today", "tomorrow", or the weekday and date in the recipient's zone. */
+export function sessionReminderDayPhrase(
+  start: Date | string,
+  now: Date | undefined,
+  timezone: string,
+): string {
+  const instant = start instanceof Date ? start : new Date(start);
+  if (now && !Number.isNaN(now.getTime()) && !Number.isNaN(instant.getTime())) {
+    const word = sessionReminderDayWord(instant, now, timezone);
+    if (word) return word;
+  }
+  const full = Number.isNaN(instant.getTime()) ? "" : formatPreworkInstant(instant, timezone);
+  const date = full.split(" at ")[0] ?? full;
+  return date.replace(/, \d{4}$/, "") || "coming up";
+}
+
 function clockLabel(instant: Date, timezone: string): string {
   const full = formatPreworkInstant(instant, timezone);
   const at = full.indexOf(" at ");
@@ -324,19 +339,17 @@ export function sessionReminderSubject(input: {
   audience: SessionReminderAudience;
   tutorName: string;
   studentName: string;
-  legacySophia?: boolean;
-  dayWord?: "today" | "tomorrow" | null;
+  dayPhrase?: string | null;
   clock?: string | null;
 }): string {
   const tutor = cleanText(input.tutorName) || "your tutor";
   const student = cleanText(input.studentName) || "your student";
   const counterpart = input.audience === "tutor" ? student : tutor;
-  if (input.kind === "1_hour" || input.legacySophia) {
-    const when = input.kind === "1_hour" ? "starts in 1 hour" : "is tomorrow";
-    return `Reminder: your session with ${counterpart} ${when}`;
+  if (input.kind === "1_hour") {
+    return `Reminder: your session with ${counterpart} starts in 1 hour`;
   }
-  if (input.dayWord && input.clock) {
-    return `Reminder: your session with ${counterpart} is ${input.dayWord} at ${input.clock}`;
+  if (input.dayPhrase && input.clock) {
+    return `Reminder: your session with ${counterpart} is ${input.dayPhrase} at ${input.clock}`;
   }
   return `Reminder: your session with ${counterpart} is coming up`;
 }
@@ -345,21 +358,15 @@ function reminderLead(input: {
   kind: SessionReminderKind;
   audience: SessionReminderAudience;
   student: string;
-  legacySophia?: boolean;
-  dayWord?: "today" | "tomorrow" | null;
+  dayPhrase?: string | null;
   clock?: string | null;
 }): string {
-  if (input.legacySophia || input.kind === "1_hour") {
-    if (input.audience === "tutor") {
-      return input.kind === "1_hour"
-        ? `This is a reminder that your session with ${input.student} starts in 1 hour.`
-        : `This is a reminder that your session with ${input.student} is tomorrow.`;
-    }
-    return input.kind === "1_hour"
-      ? "This is a reminder that your session starts in 1 hour."
-      : "This is a reminder that your session is tomorrow.";
+  if (input.kind === "1_hour") {
+    return input.audience === "tutor"
+      ? `This is a reminder that your session with ${input.student} starts in 1 hour.`
+      : "This is a reminder that your session starts in 1 hour.";
   }
-  const when = input.dayWord && input.clock ? `${input.dayWord} at ${input.clock}` : null;
+  const when = input.dayPhrase && input.clock ? `${input.dayPhrase} at ${input.clock}` : null;
   if (input.audience === "tutor") {
     return when
       ? `This is a reminder that your session with ${input.student} is ${when}.`
@@ -374,8 +381,7 @@ function preworkLines(
   audience: SessionReminderAudience,
   prework: SessionReminderPreworkSummary | null | undefined,
 ): string[] {
-  if (!prework || prework.incomplete === 0) return [];
-  if (audience === "tutor") return prework.tutorLine ? [prework.tutorLine] : [];
+  if (audience === "tutor" || !prework || prework.incomplete === 0) return [];
   const lines = ["Pre-work still to finish:"];
   for (const item of prework.items) {
     lines.push(`${item.title} — ${item.statusLabel}`, item.href);
@@ -389,13 +395,6 @@ function preworkHtmlBlock(
 ): string {
   const lines = preworkLines(audience, prework);
   if (lines.length === 0 || !prework) return "";
-  if (audience === "tutor") {
-    return `<tr>
-              <td style="padding:8px 32px 0 32px;">
-                <p style="margin:0;font-size:15px;line-height:1.6;color:#33414f;">${escapeHtml(prework.tutorLine ?? "")}</p>
-              </td>
-            </tr>`;
-  }
   const items = prework.items
     .map(
       (item) =>
@@ -420,25 +419,18 @@ export function sessionReminderEmail(input: SessionReminderEmailInput): {
   const student = cleanText(input.studentName) || "your student";
   const tutor = cleanText(input.tutorName) || "your tutor";
   const title = cleanText(input.sessionTitle) || "your session";
-  const legacySophia = input.legacySophia === true;
-  const timezone = legacySophia
-    ? SOPHIA_SLEIMAN_REMINDER_TIMEZONE
-    : sessionReminderTimezone({
-        timezone: input.timezone,
-        timezoneSource: input.timezoneSource,
-      });
+  const timezone = sessionReminderTimezone({
+    timezone: input.timezone,
+    timezoneSource: input.timezoneSource,
+  });
   const instant = input.start instanceof Date ? input.start : new Date(input.start);
   const when = Number.isNaN(instant.getTime())
     ? "Time not available"
-    : legacySophia
-      ? formatBookingWhen(instant, SOPHIA_SLEIMAN_REMINDER_TIMEZONE, "America/New_York")
-      : formatPreworkInstant(instant, timezone);
-  const dayWord =
-    !legacySophia && input.kind === "1_day" && input.now && !Number.isNaN(instant.getTime())
-      ? sessionReminderDayWord(instant, input.now, timezone)
-      : null;
-  const clock =
-    !legacySophia && !Number.isNaN(instant.getTime()) ? clockLabel(instant, timezone) : null;
+    : formatPreworkInstant(instant, timezone);
+  const dayPhrase = Number.isNaN(instant.getTime())
+    ? null
+    : sessionReminderDayPhrase(instant, input.now, timezone);
+  const clock = Number.isNaN(instant.getTime()) ? null : clockLabel(instant, timezone);
   const length = formatBookingDuration(input.durationMinutes);
   const meet = resolvedStoredMeetUrl(input.meetUrl);
   const portal = STUDENT_BOOKING_CONFIRMATION_PORTAL_URL;
@@ -447,46 +439,42 @@ export function sessionReminderEmail(input: SessionReminderEmailInput): {
     kind: input.kind,
     audience: input.audience,
     student,
-    legacySophia,
-    dayWord,
+    dayPhrase,
     clock,
   });
-  const lines = [`Hi ${recipient},`, "", lead, "", title, `Tutor: ${tutor}`];
-  if (!legacySophia) lines.push(`Student: ${student}`);
-  lines.push(`When: ${when}`, `Length: ${length}`);
+  const lines = [
+    `Hi ${recipient},`,
+    "",
+    lead,
+    "",
+    title,
+    `Tutor: ${tutor}`,
+    `Student: ${student}`,
+    `When: ${when}`,
+    `Length: ${length}`,
+  ];
   if (meet) lines.push(`Join: ${meet}`);
-  else if (!legacySophia) lines.push(`Join: ${portal}`);
-  if (meet || legacySophia) {
-    lines.push("", "You can also find this session in your portal:", portal);
-  }
+  else lines.push(`Join: ${portal}`);
+  if (meet) lines.push("", "You can also find this session in your portal:", portal);
   const preworkText = preworkLines(input.audience, input.prework);
   if (preworkText.length > 0) lines.push("", ...preworkText);
-  if (legacySophia) lines.push("", SESSION_REMINDER_LEGACY_SIGN_OFF);
-  else lines.push("", SESSION_REMINDER_SIGN_OFF_NAME, SESSION_REMINDER_SIGN_OFF_SITE);
-  const joinTarget = legacySophia ? meet : joinUrl;
-  const joinHtml = joinTarget
-    ? `<br>Join: <a href="${escapeHtml(joinTarget)}" style="color:#1e3448;font-weight:600;">${escapeHtml(joinTarget)}</a>`
+  lines.push("", SESSION_REMINDER_SIGN_OFF);
+  const joinHtml = `<br>Join: <a href="${escapeHtml(joinUrl)}" style="color:#1e3448;font-weight:600;">${escapeHtml(joinUrl)}</a>`;
+  const studentHtml = `<br>Student: ${escapeHtml(student)}`;
+  const portalHtml = meet
+    ? `<p style="margin:18px 0 0 0;font-size:15px;line-height:1.6;color:#33414f;">You can also find this session in your portal.</p>`
     : "";
-  const studentHtml = legacySophia ? "" : `<br>Student: ${escapeHtml(student)}`;
-  const portalHtml =
-    meet || legacySophia
-      ? `<p style="margin:18px 0 0 0;font-size:15px;line-height:1.6;color:#33414f;">You can also find this session in your portal.</p>`
-      : "";
   const subject = sessionReminderSubject({
     kind: input.kind,
     audience: input.audience,
     tutorName: tutor,
     studentName: student,
-    legacySophia,
-    dayWord,
+    dayPhrase,
     clock,
   });
-  const signOffHtml = legacySophia
-    ? `<p style="margin:0;font-size:15px;line-height:1.6;color:#33414f;">&mdash; Accepted Admissions</p>`
-    : `<p style="margin:0;font-size:15px;line-height:1.6;color:#33414f;">${escapeHtml(SESSION_REMINDER_SIGN_OFF_NAME)}</p>
-                <p style="margin:4px 0 0 0;font-size:13px;line-height:1.6;color:#5c6b78;">${escapeHtml(SESSION_REMINDER_SIGN_OFF_SITE)}</p>`;
-  const buttonLabel = meet || legacySophia ? "Open your portal" : "Join from your portal";
-  const buttonHref = meet || legacySophia ? portal : joinUrl;
+  const signOffHtml = `<p style="margin:0;font-size:15px;line-height:1.6;color:#33414f;">${escapeHtml(SESSION_REMINDER_SIGN_OFF)}</p>`;
+  const buttonLabel = meet ? "Open your portal" : "Join from your portal";
+  const buttonHref = meet ? portal : joinUrl;
   const preworkHtml = preworkHtmlBlock(input.audience, input.prework);
   const html = `<!doctype html>
 <html lang="en">
@@ -595,13 +583,6 @@ export function planSessionReminders(input: {
     const recipients = reminderRecipients(session);
     for (const kind of KINDS) {
       for (const recipient of recipients) {
-        const legacySophia =
-          recipient.audience === "student" &&
-          isSophiaSleimanReminderRecipient({
-            userId: session.student.userId,
-            email: session.student.email,
-            role: "student",
-          });
         const eligible = shouldSendSessionReminder({
           kind,
           studentEmail: session.student.email,
@@ -619,6 +600,7 @@ export function planSessionReminders(input: {
         if (!eligible) continue;
         const prework = summarizeSessionReminderPrework({
           studentUserId: session.student.userId ?? "",
+          sessionId: session.sessionId,
           assignments: session.prework ?? [],
         });
         const email = sessionReminderEmail({
@@ -631,9 +613,8 @@ export function planSessionReminders(input: {
           meetUrl: joinUrl,
           kind,
           audience: recipient.audience,
-          timezone: legacySophia ? SOPHIA_SLEIMAN_REMINDER_TIMEZONE : recipient.person.timezone,
-          timezoneSource: legacySophia ? "admin" : recipient.person.timezoneSource,
-          legacySophia,
+          timezone: recipient.person.timezone,
+          timezoneSource: recipient.person.timezoneSource,
           now: input.now,
           prework,
         });

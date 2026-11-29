@@ -37,10 +37,13 @@ function question(id: string, extra: Partial<ReminderPreworkQuestion> = {}): Rem
   };
 }
 
+const SESSION = "this-session";
+
 function assignment(
   overrides: Partial<ReminderPreworkAssignment> & Pick<ReminderPreworkAssignment, "id" | "title">,
 ): ReminderPreworkAssignment {
   return {
+    sessionId: SESSION,
     deliveryPhase: "before_session",
     status: "published",
     hardChallengeReserve: false,
@@ -51,8 +54,8 @@ function assignment(
   };
 }
 
-function summary(assignments: ReminderPreworkAssignment[]) {
-  return summarizeSessionReminderPrework({ studentUserId: STUDENT, assignments });
+function summary(assignments: ReminderPreworkAssignment[], sessionId = SESSION) {
+  return summarizeSessionReminderPrework({ studentUserId: STUDENT, sessionId, assignments });
 }
 
 test("question totals skip items students cannot answer and keep IELTS items", () => {
@@ -282,10 +285,14 @@ test("the reminder email includes unfinished pre-work and omits the section when
   assert.match(student.text, /Module 1 — Not started/);
   assert.match(student.text, new RegExp(sessionReminderQuizUrl("module-1").replace(/[.]/g, "\\.")));
   assert.doesNotMatch(student.text, /Module 2/);
-  assert.match(student.text, /Sama\nacceptedadmissions\.org$/);
-  assert.match(tutor.text, /Pre-work: 1 of 2 not submitted \(Module 1 — not started\)/);
-  assert.doesNotMatch(tutor.text, /Pre-work still to finish/);
-  assert.match(tutor.text, /Sama\nacceptedadmissions\.org$/);
+  assert.match(student.text, /\nAccepted Admissions$/);
+  assert.doesNotMatch(student.text, /^Sama$/m);
+  assert.doesNotMatch(tutor.text, /Pre-work/);
+  assert.doesNotMatch(tutor.text, /Module 1/);
+  assert.match(tutor.text, /Student: Taito Goto/);
+  assert.match(tutor.text, /Join: https:\/\/meet\.google\.com\/rih-iayt-okb/);
+  assert.match(tutor.text, /\nAccepted Admissions$/);
+  assert.doesNotMatch(tutor.text, /^Sama$/m);
 
   const finished = summary([
     assignment({
@@ -299,4 +306,23 @@ test("the reminder email includes unfinished pre-work and omits the section when
   assert.doesNotMatch(clearStudent.text, /Pre-work/);
   assert.doesNotMatch(clearTutor.text, /Pre-work/);
   assert.equal(finished.tutorLine, null);
+});
+
+test("only this session's unfinished pre-work is listed", () => {
+  const result = summary([
+    assignment({ id: "next", title: "Module 1" }),
+    assignment({ id: "earlier", title: "Last week's quiz", sessionId: "earlier-session" }),
+    assignment({ id: "later", title: "Next month", sessionId: "later-session" }),
+    assignment({
+      id: "expired",
+      title: "Expired quiz",
+      attempts: [{ status: "expired", startedAt: "2026-11-20T12:00:00.000Z", answers: [] }],
+    }),
+  ]);
+  assert.deepEqual(
+    result.items.map((item) => item.title),
+    ["Module 1"],
+  );
+  assert.equal(result.total, 2);
+  assert.doesNotMatch(result.tutorLine ?? "", /Last week's quiz|Next month|Expired quiz/);
 });
