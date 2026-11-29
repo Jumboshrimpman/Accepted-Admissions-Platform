@@ -11,8 +11,11 @@ import {
   HARD_RESERVE_MAX,
   decideHardReserveWrite,
   duringSessionAcceptsSessionWork,
+  hardChallengeKeysToAttach,
   hardChallengeSetTitle,
+  hardChallengeSourceKeysFromMetadata,
   hardChallengeTitleIsPrework,
+  planHardChallengeWrite,
   resolveDuringSessionAssignment,
   selectHardReserve,
   type HardReserveCandidate,
@@ -127,7 +130,7 @@ test("the same session id reproduces the reserve and a different session id does
   );
 });
 
-test("a second run keeps the existing reserve instead of creating another", () => {
+test("a second run keeps an existing reserve and new sessions attach to the one quiz", () => {
   const title = hardChallengeSetTitle(5, "Taito’s SAT Session with Eunice");
   assert.equal(
     decideHardReserveWrite([
@@ -143,14 +146,92 @@ test("a second run keeps the existing reserve instead of creating another", () =
     ]),
     "create",
   );
+  assert.deepEqual(
+    planHardChallengeWrite([
+      {
+        id: "reserve",
+        title,
+        status: "draft",
+        hardChallengeReserve: true,
+        attemptCount: 0,
+      },
+      {
+        id: "practice",
+        title: "During session practice — Taito’s SAT Session with Eunice",
+        status: "published",
+        hardChallengeReserve: false,
+        attemptCount: 0,
+      },
+    ]),
+    { action: "keep-reserve", assignmentId: "reserve" },
+  );
+  assert.deepEqual(
+    planHardChallengeWrite([
+      {
+        id: "practice",
+        title: "Hard SAT in-session (20) — Taito’s SAT Session with Eunice",
+        status: "published",
+        hardChallengeReserve: false,
+        attemptCount: 0,
+      },
+    ]),
+    { action: "attach", assignmentId: "practice" },
+  );
+  assert.deepEqual(
+    planHardChallengeWrite([
+      {
+        id: "practice",
+        title: "Hard SAT in-session (20) — Taito’s SAT Session with Eunice",
+        status: "published",
+        hardChallengeReserve: false,
+        attemptCount: 1,
+      },
+    ]),
+    { action: "leave-closed", assignmentId: "practice" },
+  );
+  assert.deepEqual(
+    planHardChallengeWrite([
+      {
+        id: "done",
+        title: "Hard SAT in-session (20) — Taito’s SAT Session with Eunice",
+        status: "completed",
+        hardChallengeReserve: false,
+        attemptCount: 0,
+      },
+    ]),
+    { action: "leave-closed", assignmentId: "done" },
+  );
+  assert.deepEqual(planHardChallengeWrite([]), { action: "attach", assignmentId: null });
+  assert.deepEqual(
+    hardChallengeKeysToAttach(["sat-hard-1", "sat-hard-2", "sat-hard-1"], new Set(["sat-hard-2"])),
+    ["sat-hard-1"],
+  );
+  assert.deepEqual(
+    hardChallengeSourceKeysFromMetadata({ sourceKeys: ["sat-hard-9", "  ", "sat-hard-9"] }),
+    ["sat-hard-9"],
+  );
+  assert.equal(hardChallengeSourceKeysFromMetadata({ sourceKeys: [] }), null);
   const source = readFileSync(new URL("./sat-hard-reserve.ts", import.meta.url), "utf8");
   const plan = readFileSync(new URL("./sat-hard-reserve-plan.ts", import.meta.url), "utf8");
-  assert.match(source, /decideHardReserveWrite\(during\) === "keep"/);
-  assert.match(source, /unattemptedReserveNeedsSectionRefresh/);
-  assert.match(source, /Number\(count \?\? 0\) > 0\) return false/);
+  const insert = source.slice(
+    source.indexOf("await tx"),
+    source.indexOf("async function assignmentQuestionCount"),
+  );
+  assert.match(source, /planHardChallengeWrite\(during\)/);
+  assert.match(source, /planHardChallengeWrite\(live\)/);
+  assert.match(insert, /hardChallengeReserve: false/);
+  assert.doesNotMatch(insert, /hardChallengeReserve: true/);
+  assert.doesNotMatch(insert, /Hard challenge set \(/);
   assert.doesNotMatch(source, /archiveUnattempted/);
   assert.doesNotMatch(source, /Math\.random/);
   assert.doesNotMatch(plan, /Math\.random/);
+  const prep = readFileSync(new URL("./session-curriculum-prep.ts", import.meta.url), "utf8");
+  const wrapper = prep.slice(prep.indexOf("export async function prepareSessionCurriculum"));
+  assert.match(wrapper, /finally/);
+  assert.match(wrapper, /ensureHardChallengeReserve\(session\)/);
+  assert.ok(
+    wrapper.indexOf("buildSessionCurriculum") < wrapper.indexOf("ensureHardChallengeReserve"),
+  );
 });
 
 test("a short hard pool records a shortfall and does not pad", () => {

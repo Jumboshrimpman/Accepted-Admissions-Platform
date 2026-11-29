@@ -6,6 +6,7 @@ import {
   adminNotificationsTable,
   assignmentQuestionsTable,
   assignmentsTable,
+  auditLogsTable,
   bankQuestionsTable,
   coursesTable,
   curriculumBlocksTable,
@@ -132,12 +133,19 @@ test("rw-only pre-work clears the assign bar and does not repeat the reserve", a
     const reserve = await ensureHardChallengeReserve(session!);
     assert.equal(reserve.action, "created");
     assert.equal(reserve.questionCount, 5);
+    const again = await ensureHardChallengeReserve(session!);
+    assert.equal(again.action, "kept");
+    assert.equal(again.assignmentId, reserve.assignmentId);
+    assert.equal(again.questionCount, 5);
     const prework = await ensureHardSatPrework(session!, student.id);
     assert.equal(prework.action, "assigned");
     if (prework.action !== "assigned") return;
     assert.equal(prework.result.questionCount, 40);
     const links = await db
       .select({
+        assignmentId: assignmentsTable.id,
+        title: assignmentsTable.title,
+        deliveryPhase: assignmentsTable.deliveryPhase,
         sourceKey: bankQuestionsTable.sourceKey,
         practiceTestNumber: bankQuestionsTable.practiceTestNumber,
         reserve: assignmentsTable.hardChallengeReserve,
@@ -151,13 +159,21 @@ test("rw-only pre-work clears the assign bar and does not repeat the reserve", a
       .where(
         and(eq(assignmentsTable.sessionId, session!.id), ne(assignmentsTable.status, "archived")),
       );
-    const reserveKeys = links.filter((row) => row.reserve).map((row) => row.sourceKey);
-    const preworkLinks = links.filter((row) => !row.reserve);
+    const duringLinks = links.filter((row) => row.deliveryPhase === "during_session");
+    const preworkLinks = links.filter((row) => row.deliveryPhase === "before_session");
+    const duringIds = new Set(duringLinks.map((row) => row.assignmentId));
+    const duringKeys = duringLinks.map((row) => row.sourceKey);
     const preworkKeys = new Set(preworkLinks.map((row) => row.sourceKey));
-    assert.equal(reserveKeys.length, 5);
+    assert.equal(duringIds.size, 1);
+    assert.equal(duringLinks.every((row) => row.reserve === false), true);
+    assert.equal(duringLinks.every((row) => !/^Hard challenge set \(/i.test(row.title)), true);
+    assert.equal(duringKeys.length, 5);
     assert.equal(preworkKeys.size, 40);
-    assert.equal(reserveKeys.some((key) => preworkKeys.has(key)), false);
+    assert.equal(duringKeys.some((key) => preworkKeys.has(key)), false);
     assert.equal(new Set(preworkLinks.map((row) => Number(row.practiceTestNumber))).size, 1);
+    const third = await ensureHardChallengeReserve(session!);
+    assert.equal(third.action, "kept");
+    assert.equal(third.assignmentId, reserve.assignmentId);
   } finally {
     const assignmentRows = await db
       .select({ id: assignmentsTable.id })
@@ -170,6 +186,7 @@ test("rw-only pre-work clears the assign bar and does not repeat the reserve", a
     await db.delete(sessionPreworkPlansTable).where(eq(sessionPreworkPlansTable.sessionId, session!.id));
     await db.delete(adminNotificationsTable).where(eq(adminNotificationsTable.sessionId, session!.id));
     await db.delete(curriculumBlocksTable).where(eq(curriculumBlocksTable.sessionId, session!.id));
+    await db.delete(auditLogsTable).where(eq(auditLogsTable.entityId, session!.id));
     if (assignmentIds.length > 0) {
       await db.delete(assignmentsTable).where(inArray(assignmentsTable.id, assignmentIds));
     }
@@ -187,5 +204,93 @@ test("rw-only pre-work clears the assign bar and does not repeat the reserve", a
     await db.delete(sessionsTable).where(eq(sessionsTable.id, session!.id));
     await db.delete(coursesTable).where(eq(coursesTable.id, course!.id));
     if (createdStudent) await db.delete(usersTable).where(eq(usersTable.id, student.id));
+  }
+});
+
+test("an existing hard challenge set is left in place and is not folded", async () => {
+  const suffix = randomUUID();
+  const [student] = await db
+    .insert(usersTable)
+    .values({
+      clerkUserId: `reserve-keep-${suffix}`,
+      email: `reserve-keep-${suffix}@example.invalid`,
+      displayName: "Reserve Keep",
+      role: "student",
+    })
+    .returning();
+  const [course] = await db
+    .insert(coursesTable)
+    .values({ title: `Reserve keep ${suffix}`, subject: "SAT", term: "Fall 2026", status: "active" })
+    .returning();
+  const [session] = await db
+    .insert(sessionsTable)
+    .values({
+      courseId: course!.id,
+      clientUserId: student!.id,
+      dateTime: new Date("2026-12-01T15:00:00.000Z"),
+      timezone: "America/New_York",
+      subject: "SAT",
+      title: "Reserve Keep SAT Session",
+      status: "published",
+      bookingStatus: "confirmed",
+    })
+    .returning();
+  const [reserve] = await db
+    .insert(assignmentsTable)
+    .values({
+      courseId: course!.id,
+      sessionId: session!.id,
+      deliveryPhase: "during_session",
+      title: "Hard challenge set (5) — Reserve Keep SAT Session",
+      subject: "SAT",
+      instructions: "Held for the tutor.",
+      status: "draft",
+      timeLimitMinutes: 30,
+      maxAttempts: 1,
+      hardChallengeReserve: true,
+    })
+    .returning();
+  const [practice] = await db
+    .insert(assignmentsTable)
+    .values({
+      courseId: course!.id,
+      sessionId: session!.id,
+      deliveryPhase: "during_session",
+      title: "Hard SAT in-session (20) — Reserve Keep SAT Session",
+      subject: "SAT",
+      instructions: "Work with your tutor.",
+      status: "published",
+      timeLimitMinutes: 30,
+      maxAttempts: 1,
+      hardChallengeReserve: false,
+    })
+    .returning();
+
+  try {
+    const result = await ensureHardChallengeReserve(session!);
+    assert.equal(result.action, "kept");
+    assert.equal(result.assignmentId, reserve!.id);
+    const rows = await db
+      .select({
+        id: assignmentsTable.id,
+        title: assignmentsTable.title,
+        status: assignmentsTable.status,
+        reserve: assignmentsTable.hardChallengeReserve,
+      })
+      .from(assignmentsTable)
+      .where(and(eq(assignmentsTable.sessionId, session!.id), ne(assignmentsTable.status, "archived")));
+    assert.deepEqual(
+      rows.map((row) => row.id).sort(),
+      [practice!.id, reserve!.id].sort(),
+    );
+    assert.equal(rows.find((row) => row.id === reserve!.id)?.title, reserve!.title);
+    assert.equal(rows.find((row) => row.id === reserve!.id)?.status, "draft");
+    assert.equal(rows.find((row) => row.id === practice!.id)?.reserve, false);
+  } finally {
+    await db.delete(auditLogsTable).where(eq(auditLogsTable.entityId, session!.id));
+    await db.delete(assignmentsTable).where(eq(assignmentsTable.sessionId, session!.id));
+    await db.delete(sessionsTable).where(eq(sessionsTable.id, session!.id));
+    await db.delete(coursesTable).where(eq(coursesTable.id, course!.id));
+    await db.delete(usersTable).where(eq(usersTable.id, student!.id));
   }
 });

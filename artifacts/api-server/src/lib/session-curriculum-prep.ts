@@ -513,10 +513,9 @@ export type SessionPrepResult = {
   attachedQuestionCount: number;
 };
 
-export async function prepareSessionCurriculum(
+async function buildSessionCurriculum(
   session: typeof sessionsTable.$inferSelect,
 ): Promise<SessionPrepResult> {
-  await ensureHardChallengeReserve(session).catch(() => undefined);
   await raisePreworkVisibilityAlertForSession(session);
   if ((await satDifficultyForSession(session)) === "hard") {
     const described = await describeHardSatSessionPrep(session);
@@ -681,6 +680,18 @@ export async function prepareSessionCurriculum(
     duringAssignmentId: during.id,
     attachedQuestionCount: await assignmentQuestionCount(during.id),
   };
+}
+
+export async function prepareSessionCurriculum(
+  session: typeof sessionsTable.$inferSelect,
+): Promise<SessionPrepResult> {
+  try {
+    return await buildSessionCurriculum(session);
+  } finally {
+    // Practice sync can replace the quiz body. Attach hard questions after that
+    // so they land on the one in-session quiz instead of a second reserve row.
+    await ensureHardChallengeReserve(session).catch(() => undefined);
+  }
 }
 
 export async function enqueueMissedReviewItems(input: {

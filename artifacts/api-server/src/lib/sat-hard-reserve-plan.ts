@@ -120,6 +120,68 @@ export function decideHardReserveWrite(
   return live ? "keep" : "create";
 }
 
+export const HARD_CHALLENGE_FOLD_ACTION = "session_curriculum.hard_challenge_in_session";
+
+export type HardChallengeAssignmentRow = {
+  id: string;
+  title?: string | null;
+  status?: string | null;
+  hardChallengeReserve?: boolean | null;
+  attemptCount?: number | null;
+  createdAt?: Date | string | number | null;
+};
+
+/**
+ * Future sessions put hard-challenge questions on the one in-session quiz.
+ * A live reserve row is left untouched. A quiz with attempts, or a completed
+ * quiz, is not changed and does not get a second quiz.
+ */
+export function planHardChallengeWrite(
+  during: readonly HardChallengeAssignmentRow[],
+):
+  | { action: "keep-reserve"; assignmentId: string }
+  | { action: "leave-closed"; assignmentId: string }
+  | { action: "attach"; assignmentId: string | null } {
+  const live = during.filter((row) => (row.status ?? "").trim().toLowerCase() !== "archived");
+  const reserve = live.find((row) => isHardChallengeReserve(row));
+  if (reserve) return { action: "keep-reserve", assignmentId: reserve.id };
+  const primary = resolveDuringSessionAssignment(live);
+  if (!primary) return { action: "attach", assignmentId: null };
+  const attempts = Number(primary.attemptCount ?? 0);
+  const status = (primary.status ?? "").trim().toLowerCase();
+  if ((Number.isFinite(attempts) && attempts > 0) || status === "completed") {
+    return { action: "leave-closed", assignmentId: primary.id };
+  }
+  return { action: "attach", assignmentId: primary.id };
+}
+
+/** Planned hard-challenge keys that are not already on the student's quizzes. */
+export function hardChallengeKeysToAttach(
+  plannedSourceKeys: readonly string[],
+  presentSourceKeys: ReadonlySet<string>,
+): string[] {
+  const seen = new Set<string>();
+  const missing: string[] = [];
+  for (const key of plannedSourceKeys) {
+    const trimmed = key.trim();
+    if (!trimmed || seen.has(trimmed) || presentSourceKeys.has(trimmed)) continue;
+    seen.add(trimmed);
+    missing.push(trimmed);
+  }
+  return missing;
+}
+
+export function hardChallengeSourceKeysFromMetadata(metadata: unknown): string[] | null {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return null;
+  const keys = (metadata as { sourceKeys?: unknown }).sourceKeys;
+  if (!Array.isArray(keys)) return null;
+  const parsed = hardChallengeKeysToAttach(
+    keys.filter((key): key is string => typeof key === "string"),
+    new Set(),
+  );
+  return parsed.length > 0 ? parsed : null;
+}
+
 /**
  * Seeded draw from the renderable hard bank.
  * Official SAT extracts only. Short pools are returned as-is with a shortfall.
