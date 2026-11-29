@@ -71,6 +71,21 @@ export function isOriginalCuratedRwItem(item: CuratedRwItem): item is CuratedRwO
   return item.officialSourceKey == null;
 }
 
+/** In-session questions first, then hard-challenge questions, without duplicates. */
+export function combineCuratedInSessionQuestionIds(
+  inSessionIds: readonly string[],
+  reserveIds: readonly string[],
+): string[] {
+  const seen = new Set<string>();
+  const combined: string[] = [];
+  for (const id of [...inSessionIds, ...reserveIds]) {
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    combined.push(id);
+  }
+  return combined;
+}
+
 export function curatedRwItemsForBundle(
   bundle: CuratedRwBundleNumber,
   phase?: CuratedRwPhase,

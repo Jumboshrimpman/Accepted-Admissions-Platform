@@ -57,7 +57,7 @@ import { SessionJoinActions } from "@/components/session-join-actions";
 import { CurriculumBlockView } from "@/components/curriculum-block-view";
 import { TutorSessionQuizEditor } from "@/components/tutor-session-quiz-editor";
 import { AdminSessionQuizLinks } from "@/components/admin-session-quiz-links";
-import { isReserveQuizTitle } from "@/lib/admin-session-quiz-links";
+import { inSessionQuizIdForEditing, isReserveQuizTitle } from "@/lib/admin-session-quiz-links";
 import {
   SessionSlides,
   SessionTutorMaterials,
@@ -112,12 +112,6 @@ export default function TutorSession() {
       queryKey: getListSessionArtifactsQueryKey(sessionId),
     },
   });
-  const listedDuringAssignmentId =
-    session?.assignments.find(
-      (assignment) =>
-        assignment.deliveryPhase === "during_session" &&
-        !isReserveQuizTitle(assignment.title),
-    )?.id ?? "";
   const visibleHomework = sessionStatusHomework(session?.homework ?? []);
   const liveBeforeAssignments = (session?.assignments ?? []).filter(
     (assignment) =>
@@ -142,13 +136,15 @@ export default function TutorSession() {
       ...manageSessionLiveQuery,
     },
   });
-  const duringAssignmentId =
-    adaptive?.sessionPrep?.duringAssignmentId || listedDuringAssignmentId;
+  const duringAssignmentId = inSessionQuizIdForEditing(
+    session?.assignments,
+    adaptive?.sessionPrep?.duringAssignmentId,
+  );
   const practiceMode = adaptive?.sessionPrep?.mode;
   const practiceHref = inSessionPracticeHref(
     (adaptive?.sessionPrep?.attachedQuestionCount ?? 0) > 0 &&
       (practiceMode === "mistake_focus" || practiceMode === "hard_bank")
-      ? adaptive?.sessionPrep?.duringAssignmentId
+      ? duringAssignmentId
       : null,
   );
   const duringAssignmentQuery = useGetAssignment(duringAssignmentId, {

@@ -356,6 +356,26 @@ test("upcoming session pre-work stays at the top with its real question count", 
   assert.equal(collapsed.ordered.some((item) => item.assignment.id === "empty-english"), false);
 });
 
+test("a during-session quiz is not labeled as pre-work", () => {
+  const during = quiz({
+    id: "during-1",
+    title: "During session practice",
+    deliveryPhase: "during_session",
+    latestAttemptStatus: null,
+  });
+  assert.equal(
+    studentQuizActionLabel({ assignment: during, pastSessionDay: false }, false),
+    "Practice together",
+  );
+  assert.equal(
+    studentQuizActionLabel(
+      { assignment: { ...during, latestAttemptStatus: "paused" }, pastSessionDay: false },
+      false,
+    ),
+    "Resume",
+  );
+});
+
 test("Geometry SAT Questions stays open after the linked session day", () => {
   const now = new Date("2026-09-24T14:00:00.000Z");
   const followUp = quiz({

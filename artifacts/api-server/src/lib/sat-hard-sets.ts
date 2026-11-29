@@ -229,7 +229,7 @@ export async function satSectionsForSession(session: {
   });
 }
 
-async function inSessionTargetForSession(session: {
+export async function inSessionTargetForSession(session: {
   subject: string;
   title: string;
   dateTime: Date;

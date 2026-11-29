@@ -20,6 +20,7 @@ import {
   isOriginalCuratedRwItem,
   michelleSophiaLamasCuratedRwBankRecords,
   MICHELLE_SOPHIA_LAMAS_CURATED_BUNDLE_NUMBERS,
+  combineCuratedInSessionQuestionIds,
   nextCuratedRwBundle,
   nextCuratedRwBundleForSession,
 } from "./michelle-sophia-lamas-curated-rw.ts";
@@ -202,6 +203,31 @@ test("the curated queue ignores past and attempted sessions so they cannot reser
   const source = fs.readFileSync(path.join(here, "michelle-sophia-lamas-curated-sets.ts"), "utf8");
   assert.match(source, /Past official quizzes \(Nov 16\/17\) must not reserve/);
   assert.match(source, /Upcoming unattempted sets stay pending/);
+});
+
+test("a new curated session keeps the 15-question in-session set and skips a started session", () => {
+  const combined = combineCuratedInSessionQuestionIds(
+    ["in-1", "in-2", "shared"],
+    ["shared", "reserve-1"],
+  );
+  assert.deepEqual(combined, ["in-1", "in-2", "shared", "reserve-1"]);
+  const source = fs.readFileSync(path.join(here, "michelle-sophia-lamas-curated-sets.ts"), "utf8");
+  const ensureStart = source.indexOf("export async function ensureMichelleSophiaLamasCuratedRwSets");
+  const ensureBody = source.slice(ensureStart, source.indexOf("async function loadSession"));
+  assert.match(ensureBody, /sessionMeetingHasStarted\(session\.dateTime\)/);
+  assert.match(ensureBody, /sessionStillUpcoming\(session\.id\)/);
+  assert.match(source, /sessionMeetingHasStarted\(locked\?\.dateTime\)/);
+  const foldedStart = source.indexOf("if (!existingReserve)");
+  const legacyStart = source.indexOf("reserveId = await writeCuratedAssignment");
+  assert.ok(foldedStart >= 0 && legacyStart > foldedStart);
+  const folded = source.slice(foldedStart, legacyStart);
+  assert.match(folded, /questionIdsByPhase\.insession/);
+  assert.doesNotMatch(folded, /questionIdsByPhase\.reserve/);
+  assert.doesNotMatch(folded, /combineCuratedInSessionQuestionIds/);
+  assert.match(folded, /hardChallengeReserve: false/);
+  assert.doesNotMatch(folded, /hardChallengeReserve: true/);
+  const legacy = source.slice(legacyStart, source.indexOf("const keep = new Set"));
+  assert.match(legacy, /hardChallengeReserve: true/);
 });
 
 test("hard SAT session setup tries the curated Sophia Lamas bundles before the official picker", () => {

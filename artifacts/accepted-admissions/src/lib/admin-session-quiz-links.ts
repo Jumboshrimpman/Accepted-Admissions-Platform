@@ -29,7 +29,45 @@ type SessionAssignmentLike = {
 const HARD_CHALLENGE_TITLE_PREFIX = "hard challenge set (";
 
 export function isReserveQuizTitle(title?: string | null): boolean {
-  return (title ?? "").trim().toLowerCase().startsWith(HARD_CHALLENGE_TITLE_PREFIX);
+  const normalized = (title ?? "").trim().toLowerCase();
+  return (
+    normalized.startsWith(HARD_CHALLENGE_TITLE_PREFIX) ||
+    normalized.includes(" reserve (hard)")
+  );
+}
+
+type InSessionQuizCandidate = {
+  id: string;
+  title?: string | null;
+  deliveryPhase?: string | null;
+  status?: string | null;
+};
+
+/**
+ * The one in-session quiz Add to session / Add hard question write to.
+ * A named prep id wins, unless it is a hard-challenge row and another
+ * in-session quiz exists. With no named id, the non-reserve quiz wins.
+ * If the only live in-session quiz is the hard-challenge row, that row is used.
+ */
+export function inSessionQuizIdForEditing(
+  assignments: readonly InSessionQuizCandidate[] | null | undefined,
+  namedByPrep?: string | null,
+): string {
+  const during = (assignments ?? []).filter(
+    (row) => row.id && row.deliveryPhase === "during_session" && row.status !== "archived",
+  );
+  const named = namedByPrep?.trim() ?? "";
+  if (named) {
+    const namedRow = during.find((row) => row.id === named);
+    if (namedRow && isReserveQuizTitle(namedRow.title)) {
+      const primary = during.find((row) => row.id !== namedRow.id && !isReserveQuizTitle(row.title));
+      if (primary) return primary.id;
+    }
+    return named;
+  }
+  const primary = during.find((row) => !isReserveQuizTitle(row.title));
+  if (primary) return primary.id;
+  return during.length === 1 ? during[0]!.id : "";
 }
 
 function kindFor(assignment: SessionAssignmentLike): AdminSessionQuizKind {
