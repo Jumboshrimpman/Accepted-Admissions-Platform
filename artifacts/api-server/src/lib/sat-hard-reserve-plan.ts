@@ -141,7 +141,8 @@ export function planHardChallengeWrite(
 ):
   | { action: "keep-reserve"; assignmentId: string }
   | { action: "leave-closed"; assignmentId: string }
-  | { action: "attach"; assignmentId: string | null } {
+  | { action: "attach"; assignmentId: string | null }
+  | { action: "publish-and-attach"; assignmentId: string } {
   const live = during.filter((row) => (row.status ?? "").trim().toLowerCase() !== "archived");
   const reserve = live.find((row) => isHardChallengeReserve(row));
   if (reserve) return { action: "keep-reserve", assignmentId: reserve.id };
@@ -152,7 +153,38 @@ export function planHardChallengeWrite(
   if ((Number.isFinite(attempts) && attempts > 0) || status === "completed") {
     return { action: "leave-closed", assignmentId: primary.id };
   }
-  return { action: "attach", assignmentId: primary.id };
+  if (status === "published") return { action: "attach", assignmentId: primary.id };
+  return { action: "publish-and-attach", assignmentId: primary.id };
+}
+
+/** A hard-challenge write is allowed only when the whole target was filled. */
+export function hardChallengeSelectionIsComplete(input: {
+  selected: number;
+  target: number;
+  shortfall: number;
+}): boolean {
+  return input.target > 0 && input.shortfall === 0 && input.selected === input.target;
+}
+
+/**
+ * The official in-session target (often 20) or a curated 15-question hard set
+ * is already the session's one quiz. Extra hard-challenge items are not added.
+ */
+export function inSessionQuizIsFullHardSet(input: {
+  questionCount: number;
+  hardSourceKeyCount: number;
+  inSessionTarget: number;
+  curatedHardCount?: number;
+  curatedFullCount?: number;
+}): boolean {
+  if (input.questionCount <= 0 || input.hardSourceKeyCount !== input.questionCount) return false;
+  if (input.inSessionTarget > 0 && input.questionCount >= input.inSessionTarget) return true;
+  const curatedFull = input.curatedFullCount ?? 0;
+  return (
+    curatedFull > 0 &&
+    input.curatedHardCount === input.questionCount &&
+    input.questionCount >= curatedFull
+  );
 }
 
 /** Planned hard-challenge keys that are not already on the student's quizzes. */

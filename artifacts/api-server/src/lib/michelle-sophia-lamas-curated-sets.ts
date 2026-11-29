@@ -19,6 +19,7 @@ import {
   tutorProfilesTable,
   usersTable,
 } from "@workspace/db";
+import { sessionMeetingHasStarted } from "./assessment-analysis.ts";
 import { formatMichelleHardAssignmentTitle } from "./michelle-hard-assignment-title.ts";
 import {
   isMichelleSophiaLamasSatClient,
@@ -28,7 +29,6 @@ import {
 import {
   assertCuratedRwBundlesComplete,
   bundleAssignedFromSourceKeys,
-  combineCuratedInSessionQuestionIds,
   CURATED_RW_IN_SESSION_QUESTIONS,
   CURATED_RW_PREWORK_QUESTIONS,
   CURATED_RW_RESERVE_QUESTIONS,
@@ -68,7 +68,14 @@ const SECTIONS: readonly SatPracticeSection[] = ["rw"];
 const CURATED_PREP_SUMMARY_LEGACY =
   "Hard SAT set: 40 pre-work questions and 15 in-session module 2 questions, with a 5-question tutor reserve. The in-session set is not timed.";
 const CURATED_PREP_SUMMARY_FOLDED =
-  "Hard SAT set: 40 pre-work questions and 20 in-session module 2 questions. The in-session set is not timed.";
+  "Hard SAT set: 40 pre-work questions and 15 in-session module 2 questions. The in-session set is not timed.";
+
+class SessionStartPassedError extends Error {
+  constructor() {
+    super("session-started");
+    this.name = "SessionStartPassedError";
+  }
+}
 
 export async function ensureMichelleSophiaLamasCuratedRwBank(): Promise<{
   insertedOrUpdated: number;
@@ -109,6 +116,9 @@ export async function ensureMichelleSophiaLamasCuratedRwSets(
   if (!(await isMichelleSophiaLamasSatEnglishSession(session))) {
     return { action: "skipped", reason: "not-michelle-sophia-lamas-sat" };
   }
+  if (sessionMeetingHasStarted(session.dateTime)) {
+    return { action: "skipped", reason: "session-started" };
+  }
 
   await ensureMichelleSophiaLamasCuratedRwBank();
 
@@ -129,6 +139,9 @@ export async function ensureMichelleSophiaLamasCuratedRwSets(
     peers,
   });
   if (!bundle) return { action: "exhausted" };
+  if (!(await sessionStillUpcoming(session.id))) {
+    return { action: "skipped", reason: "session-started" };
+  }
 
   if (currentBundle === bundle && (await setsAreComplete(live, currentBundle))) {
     await retitleLiveSets(session, live);
@@ -158,7 +171,11 @@ export async function ensureMichelleSophiaLamasCuratedRwSets(
     });
 
   const existingReserve = findLive(live, "during_session", true);
-  const preworkId = await writeCuratedAssignment({
+  let preworkId: string;
+  let inSessionId: string;
+  let reserveId: string | null = null;
+  try {
+  preworkId = await writeCuratedAssignment({
     session,
     existing: findLive(live, "before_session", false),
     deliveryPhase: "before_session",
@@ -170,13 +187,7 @@ export async function ensureMichelleSophiaLamasCuratedRwSets(
       "40 hard SAT Reading & Writing questions for this session (not a full-length SAT). Accuracy is recorded; this is not an official SAT score.",
     questionIds: questionIdsByPhase.prework,
   });
-  let inSessionId: string;
-  let reserveId: string | null = null;
   if (!existingReserve) {
-    const inSessionQuestionIds = combineCuratedInSessionQuestionIds(
-      questionIdsByPhase.insession,
-      questionIdsByPhase.reserve,
-    );
     inSessionId = await writeCuratedAssignment({
       session,
       existing: findLive(live, "during_session", false),
@@ -186,8 +197,8 @@ export async function ensureMichelleSophiaLamasCuratedRwSets(
       title: titleFor("in-session"),
       timeLimitMinutes: HARD_SAT_IN_SESSION_TIME_LIMIT_MINUTES,
       instructions:
-        `${inSessionQuestionIds.length} hard SAT Reading & Writing questions written for this session. Work through them with your tutor. This is not a timed prediction quiz.`,
-      questionIds: inSessionQuestionIds,
+        "15 hard SAT Reading & Writing questions written for this session. Work through them with your tutor. This is not a timed prediction quiz.",
+      questionIds: questionIdsByPhase.insession,
     });
   } else {
     inSessionId = await writeCuratedAssignment({
@@ -216,6 +227,9 @@ export async function ensureMichelleSophiaLamasCuratedRwSets(
     });
   }
 
+  if (!(await sessionStillUpcoming(session.id))) {
+    throw new SessionStartPassedError();
+  }
   // Archive leftover unattempted live sets that we did not reuse
   // (e.g. a second in-session row).
   const keep = new Set([preworkId, inSessionId, reserveId].filter((id): id is string => Boolean(id)));
@@ -241,6 +255,24 @@ export async function ensureMichelleSophiaLamasCuratedRwSets(
     inSessionAssignmentId: inSessionId,
     reserveAssignmentId: reserveId,
   };
+  } catch (err) {
+    if (err instanceof SessionStartPassedError) {
+      return { action: "skipped", reason: "session-started" };
+    }
+    throw err;
+  }
+}
+
+async function sessionStillUpcoming(sessionId: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select id from sessions where id = ${sessionId} for update`);
+    const [locked] = await tx
+      .select({ dateTime: sessionsTable.dateTime })
+      .from(sessionsTable)
+      .where(eq(sessionsTable.id, sessionId))
+      .limit(1);
+    return !sessionMeetingHasStarted(locked?.dateTime);
+  });
 }
 
 async function loadSession(sessionOrId: SessionRow | { id: string }): Promise<SessionRow | null> {
@@ -372,8 +404,7 @@ async function setsAreComplete(
     const keys = await allSourceKeys([prework.id, inSession.id, reserve.id]);
     return bundleAssignedFromSourceKeys(keys) === bundle;
   }
-  const folded = CURATED_RW_IN_SESSION_QUESTIONS + CURATED_RW_RESERVE_QUESTIONS;
-  if ((await assignmentQuestionCount(inSession.id)) !== folded) return false;
+  if ((await assignmentQuestionCount(inSession.id)) !== CURATED_RW_IN_SESSION_QUESTIONS) return false;
   const keys = await allSourceKeys([prework.id, inSession.id]);
   return bundleAssignedFromSourceKeys(keys) === bundle;
 }
@@ -443,6 +474,14 @@ async function writeCuratedAssignment(input: {
   // its question rows stay intact for rollback. Never delete assignment_questions.
   const assignmentId = await db.transaction(async (tx) => {
     await tx.execute(sql`select id from sessions where id = ${input.session.id} for update`);
+    const [locked] = await tx
+      .select({ dateTime: sessionsTable.dateTime })
+      .from(sessionsTable)
+      .where(eq(sessionsTable.id, input.session.id))
+      .limit(1);
+    if (sessionMeetingHasStarted(locked?.dateTime)) {
+      throw new SessionStartPassedError();
+    }
     if (input.existing) {
       const [{ count }] = await tx
         .select({ count: sql<number>`count(*)` })

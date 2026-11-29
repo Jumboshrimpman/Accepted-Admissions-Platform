@@ -6,20 +6,28 @@ import {
   auditLogsTable,
   bankQuestionsTable,
   db,
+  sessionsTable,
 } from "@workspace/db";
 import { MICHELLE_MAKAREM_USER_ID, skipsAutoPrework } from "./no-auto-prework-clients.ts";
 import { isOfficialSatExtract } from "./sat-bank-diagnostic-quality.ts";
 import { materializeHardSatQuestion } from "./sat-bank-service.ts";
 import { loadSeenSatBankUsage } from "./sat-bank-usage.ts";
 import { filterUnseenBankItems } from "./student-question-usage.ts";
-import { satSectionsForSession, sourceKeysForAssignment } from "./sat-hard-sets.ts";
+import { sessionMeetingHasStarted } from "./assessment-analysis.ts";
+import {
+  CURATED_RW_IN_SESSION_QUESTIONS,
+  isMichelleSophiaLamasCuratedRwSourceKey,
+} from "./michelle-sophia-lamas-curated-rw.ts";
+import { inSessionTargetForSession, satSectionsForSession, sourceKeysForAssignment } from "./sat-hard-sets.ts";
 import { logger } from "./logger.ts";
 import { normalizedSessionSubject } from "./session-schedule.ts";
 import {
   HARD_CHALLENGE_FOLD_ACTION,
   HARD_RESERVE_DEFAULT,
   hardChallengeKeysToAttach,
+  hardChallengeSelectionIsComplete,
   hardChallengeSourceKeysFromMetadata,
+  inSessionQuizIsFullHardSet,
   planHardChallengeWrite,
   selectHardReserve,
   type HardChallengeAssignmentRow,
@@ -42,8 +50,10 @@ export {
   decideHardReserveWrite,
   duringSessionAcceptsSessionWork,
   hardChallengeKeysToAttach,
+  hardChallengeSelectionIsComplete,
   hardChallengeSetTitle,
   hardChallengeSourceKeysFromMetadata,
+  inSessionQuizIsFullHardSet,
   hardChallengeTitleIsPrework,
   hardReserveTarget,
   isHardChallengeReserve,
@@ -193,6 +203,66 @@ async function hardItemsForSourceKeys(sourceKeys: readonly string[]): Promise<Ha
   return ordered;
 }
 
+async function lockedSessionHasStarted(client: SqlClient, sessionId: string): Promise<boolean> {
+  const [row] = await client
+    .select({ dateTime: sessionsTable.dateTime })
+    .from(sessionsTable)
+    .where(eq(sessionsTable.id, sessionId))
+    .limit(1);
+  return sessionMeetingHasStarted(row?.dateTime);
+}
+
+async function quizIsFullHardSet(
+  session: {
+    subject: string;
+    title: string;
+    dateTime?: Date | string | null;
+    timezone?: string | null;
+    clientUserId?: string | null;
+  },
+  assignmentId: string,
+): Promise<boolean> {
+  const parsed = session.dateTime ? new Date(session.dateTime) : null;
+  if (!parsed || Number.isNaN(parsed.getTime())) return false;
+  const inSessionTarget = await inSessionTargetForSession({
+    subject: session.subject || "SAT",
+    title: session.title,
+    dateTime: parsed,
+    timezone: session.timezone,
+    clientUserId: session.clientUserId,
+  });
+  const questionCount = await assignmentQuestionCount(assignmentId);
+  const keys = await sourceKeysForAssignment(assignmentId);
+  if (keys.length !== questionCount) return false;
+  const rows =
+    keys.length === 0
+      ? []
+      : await db
+          .select()
+          .from(bankQuestionsTable)
+          .where(inArray(bankQuestionsTable.sourceKey, keys));
+  const hardKeys = new Set<string>();
+  let curatedHardCount = 0;
+  for (const row of rows) {
+    if (hardKeys.has(row.sourceKey)) continue;
+    if (isMichelleSophiaLamasCuratedRwSourceKey(row.sourceKey)) {
+      hardKeys.add(row.sourceKey);
+      curatedHardCount += 1;
+      continue;
+    }
+    const item = toRenderableHardSatInput(row);
+    if (!isRenderableHardSatItem(item) || !isSatExamFamily(row.examFamily) || isIeltsContent(row)) continue;
+    hardKeys.add(row.sourceKey);
+  }
+  return inSessionQuizIsFullHardSet({
+    questionCount,
+    hardSourceKeyCount: keys.filter((key) => hardKeys.has(key)).length,
+    inSessionTarget,
+    curatedHardCount: keys.filter((key) => isMichelleSophiaLamasCuratedRwSourceKey(key)).length || curatedHardCount,
+    curatedFullCount: CURATED_RW_IN_SESSION_QUESTIONS,
+  });
+}
+
 /**
  * Put hard-challenge questions on the session's one in-session quiz.
  * A live "Hard challenge set" row is left untouched. Quizzes with attempts
@@ -215,6 +285,9 @@ export async function ensureHardChallengeReserve(session: {
   if (skipsAutoPrework(session)) {
     return { action: "skipped", assignmentId: null, questionCount: 0, shortfall: 0, target };
   }
+  if (sessionMeetingHasStarted(session.dateTime)) {
+    return { action: "skipped", assignmentId: null, questionCount: 0, shortfall: 0, target };
+  }
   const during = await loadDuringRows(db, session.id);
   const plan = planHardChallengeWrite(during);
   if (plan.action === "keep-reserve") {
@@ -231,6 +304,16 @@ export async function ensureHardChallengeReserve(session: {
     const questionCount = await assignmentQuestionCount(plan.assignmentId);
     return {
       action: "skipped",
+      assignmentId: plan.assignmentId,
+      questionCount,
+      shortfall: 0,
+      target,
+    };
+  }
+  if (plan.assignmentId && (await quizIsFullHardSet(session, plan.assignmentId))) {
+    const questionCount = await assignmentQuestionCount(plan.assignmentId);
+    return {
+      action: "kept",
       assignmentId: plan.assignmentId,
       questionCount,
       shortfall: 0,
@@ -275,26 +358,17 @@ export async function ensureHardChallengeReserve(session: {
     });
     planned = picked.selected;
     shortfall = picked.shortfall;
-    if (planned.length === 0) {
-      logger.info(
-        { sessionId: session.id, target, shortfall, pool: pool.length },
-        "Hard challenge questions were not attached",
-      );
-      return {
-        action: "shortfall",
-        assignmentId: plan.assignmentId,
-        questionCount: 0,
-        shortfall,
-        target,
-      };
-    }
   }
-  if (planned.length === 0) {
+  if (!hardChallengeSelectionIsComplete({ selected: planned.length, target, shortfall })) {
+    logger.info(
+      { sessionId: session.id, target, shortfall, selected: planned.length },
+      "Hard challenge questions were not attached",
+    );
     return {
       action: "shortfall",
       assignmentId: plan.assignmentId,
       questionCount: 0,
-      shortfall: Math.max(shortfall, target),
+      shortfall: Math.max(shortfall, target - planned.length),
       target,
     };
   }
@@ -306,18 +380,12 @@ export async function ensureHardChallengeReserve(session: {
       presentKeys,
     ),
   );
-  const usedQuestionIds = await questionIdsOnSession(session.id);
-  const questionIds: string[] = [];
-  for (const item of planned) {
-    if (!missingKeys.has(item.sourceKey)) continue;
-    const questionId = await materializeHardSatQuestion(item.id);
-    if (usedQuestionIds.has(questionId)) continue;
-    usedQuestionIds.add(questionId);
-    questionIds.push(questionId);
-  }
 
   const written = await db.transaction(async (tx) => {
     await tx.execute(sql`select id from sessions where id = ${session.id} for update`);
+    if (await lockedSessionHasStarted(tx as unknown as SqlClient, session.id)) {
+      return { assignmentId: null, attached: 0, createdQuiz: false, closed: false, started: true };
+    }
     const live = await loadDuringRows(tx as unknown as SqlClient, session.id);
     const again = planHardChallengeWrite(live);
     if (again.action === "keep-reserve" || again.action === "leave-closed") {
@@ -328,9 +396,24 @@ export async function ensureHardChallengeReserve(session: {
         closed: again.action === "leave-closed",
       };
     }
+    if (again.assignmentId && (await quizIsFullHardSet(session, again.assignmentId))) {
+      return { assignmentId: again.assignmentId, attached: 0, createdQuiz: false, closed: false, full: true };
+    }
     const keysNow = await storedHardChallengeKeys(tx as unknown as SqlClient, session.id);
     if (!stored && keysNow) {
       return { assignmentId: again.assignmentId, attached: 0, createdQuiz: false, closed: false };
+    }
+    const usedQuestionIds = await questionIdsOnSession(session.id);
+    const questionIds: string[] = [];
+    for (const item of planned) {
+      if (!missingKeys.has(item.sourceKey)) continue;
+      const questionId = await materializeHardSatQuestion(item.id);
+      if (usedQuestionIds.has(questionId)) continue;
+      usedQuestionIds.add(questionId);
+      questionIds.push(questionId);
+    }
+    if (questionIds.length !== missingKeys.size) {
+      return { assignmentId: again.assignmentId, attached: 0, createdQuiz: false, closed: false, short: true };
     }
     let assignmentId = again.assignmentId;
     let createdQuiz = false;
@@ -355,6 +438,11 @@ export async function ensureHardChallengeReserve(session: {
         .returning();
       assignmentId = assignment!.id;
       createdQuiz = true;
+    } else if (again.action === "publish-and-attach") {
+      await tx
+        .update(assignmentsTable)
+        .set({ status: "published" })
+        .where(eq(assignmentsTable.id, assignmentId));
     }
     const existing = assignmentId
       ? await tx
@@ -392,9 +480,28 @@ export async function ensureHardChallengeReserve(session: {
         metadata: { sourceKeys: planned.map((item) => item.sourceKey) },
       });
     }
-    return { assignmentId, attached, createdQuiz, closed: false };
+    return { assignmentId, attached, createdQuiz, closed: false, started: false, full: false, short: false };
   });
 
+  if (written.started || written.full) {
+    const questionCount = written.assignmentId ? await assignmentQuestionCount(written.assignmentId) : 0;
+    return {
+      action: written.started ? "skipped" : "kept",
+      assignmentId: written.assignmentId,
+      questionCount,
+      shortfall: 0,
+      target,
+    };
+  }
+  if (written.short) {
+    return {
+      action: "shortfall",
+      assignmentId: written.assignmentId,
+      questionCount: 0,
+      shortfall: target,
+      target,
+    };
+  }
   if (written.closed) {
     const questionCount = written.assignmentId ? await assignmentQuestionCount(written.assignmentId) : 0;
     return {

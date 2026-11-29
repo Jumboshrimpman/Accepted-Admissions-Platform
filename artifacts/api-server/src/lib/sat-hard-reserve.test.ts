@@ -12,9 +12,11 @@ import {
   decideHardReserveWrite,
   duringSessionAcceptsSessionWork,
   hardChallengeKeysToAttach,
+  hardChallengeSelectionIsComplete,
   hardChallengeSetTitle,
   hardChallengeSourceKeysFromMetadata,
   hardChallengeTitleIsPrework,
+  inSessionQuizIsFullHardSet,
   planHardChallengeWrite,
   resolveDuringSessionAssignment,
   selectHardReserve,
@@ -180,6 +182,44 @@ test("a second run keeps an existing reserve and new sessions attach to the one 
   assert.deepEqual(
     planHardChallengeWrite([
       {
+        id: "draft",
+        title: "During session practice — Taito’s SAT Session with Eunice",
+        status: "draft",
+        hardChallengeReserve: false,
+        attemptCount: 0,
+      },
+    ]),
+    { action: "publish-and-attach", assignmentId: "draft" },
+  );
+  assert.equal(
+    hardChallengeSelectionIsComplete({ selected: 5, target: 5, shortfall: 0 }),
+    true,
+  );
+  assert.equal(
+    hardChallengeSelectionIsComplete({ selected: 3, target: 5, shortfall: 2 }),
+    false,
+  );
+  assert.equal(
+    inSessionQuizIsFullHardSet({ questionCount: 20, hardSourceKeyCount: 20, inSessionTarget: 20 }),
+    true,
+  );
+  assert.equal(
+    inSessionQuizIsFullHardSet({
+      questionCount: 15,
+      hardSourceKeyCount: 15,
+      inSessionTarget: 20,
+      curatedHardCount: 15,
+      curatedFullCount: 15,
+    }),
+    true,
+  );
+  assert.equal(
+    inSessionQuizIsFullHardSet({ questionCount: 5, hardSourceKeyCount: 5, inSessionTarget: 20 }),
+    false,
+  );
+  assert.deepEqual(
+    planHardChallengeWrite([
+      {
         id: "practice",
         title: "Hard SAT in-session (20) — Taito’s SAT Session with Eunice",
         status: "published",
@@ -219,6 +259,14 @@ test("a second run keeps an existing reserve and new sessions attach to the one 
   );
   assert.match(source, /planHardChallengeWrite\(during\)/);
   assert.match(source, /planHardChallengeWrite\(live\)/);
+  assert.match(source, /sessionMeetingHasStarted\(session\.dateTime\)/);
+  assert.match(source, /lockedSessionHasStarted/);
+  assert.match(source, /hardChallengeSelectionIsComplete/);
+  assert.match(source, /quizIsFullHardSet/);
+  const materializeAt = source.lastIndexOf("materializeHardSatQuestion");
+  assert.ok(source.indexOf("if (!hardChallengeSelectionIsComplete") < materializeAt);
+  assert.ok(source.lastIndexOf("quizIsFullHardSet") < materializeAt);
+  assert.match(source, /status: "published"/);
   assert.match(insert, /hardChallengeReserve: false/);
   assert.doesNotMatch(insert, /hardChallengeReserve: true/);
   assert.doesNotMatch(insert, /Hard challenge set \(/);
