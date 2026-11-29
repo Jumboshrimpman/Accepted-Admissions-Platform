@@ -3,6 +3,8 @@ import test from "node:test";
 // @ts-expect-error Node's strip-types test runner resolves the source extension directly.
 import { sessionReminderEmail } from "./session-reminders.ts";
 // @ts-expect-error Node's strip-types test runner resolves the source extension directly.
+import { SESSION_REMINDER_NO_PREWORK } from "./session-reminder-prework.ts";
+// @ts-expect-error Node's strip-types test runner resolves the source extension directly.
 import { assignmentQuestionShape } from "./assignment-visibility.ts";
 // @ts-expect-error Node's strip-types test runner resolves the source extension directly.
 import { isStudentUsableServedQuestion } from "./sat-bank-diagnostic-quality.ts";
@@ -124,8 +126,10 @@ test("a reviewed SPR that is answerable but not served does not count", () => {
 });
 
 test("none, partial, all submitted, and paused pre-work", () => {
-  assert.equal(summary([]).tutorLine, null);
-  assert.equal(summary([]).items.length, 0);
+  const empty = summary([]);
+  assert.equal(empty.tutorLine, null);
+  assert.equal(empty.items.length, 0);
+  assert.equal(empty.noneAssigned, true);
 
   const started = assignment({
     id: "module-1",
@@ -169,6 +173,7 @@ test("none, partial, all submitted, and paused pre-work", () => {
   assert.equal(done.incomplete, 0);
   assert.equal(done.tutorLine, null);
   assert.equal(done.total, 2);
+  assert.equal(done.noneAssigned, false);
 
   const paused = summary([
     assignment({
@@ -304,8 +309,37 @@ test("the reminder email includes unfinished pre-work and omits the section when
   const clearStudent = sessionReminderEmail({ ...base, audience: "student", prework: finished });
   const clearTutor = sessionReminderEmail({ ...base, audience: "tutor", recipientName: "Eunice Chon", prework: finished });
   assert.doesNotMatch(clearStudent.text, /Pre-work/);
+  assert.doesNotMatch(clearStudent.text, /No pre-work assigned/);
   assert.doesNotMatch(clearTutor.text, /Pre-work/);
+  assert.doesNotMatch(clearTutor.text, /No pre-work assigned/);
   assert.equal(finished.tutorLine, null);
+
+  const none = summary([]);
+  for (const kind of ["1_day", "1_hour"] as const) {
+    const emptyStudent = sessionReminderEmail({ ...base, kind, audience: "student", prework: none });
+    const emptyTutor = sessionReminderEmail({
+      ...base,
+      kind,
+      audience: "tutor",
+      recipientName: "Eunice Chon",
+      prework: none,
+    });
+    assert.match(emptyStudent.text, new RegExp(SESSION_REMINDER_NO_PREWORK.replace(/[.]/g, "\\.")));
+    assert.match(emptyStudent.html, /No pre-work assigned for this session\./);
+    assert.doesNotMatch(emptyTutor.text, /No pre-work assigned/);
+    assert.doesNotMatch(emptyTutor.html, /No pre-work assigned/);
+    const clearHour = sessionReminderEmail({ ...base, kind, audience: "student", prework: finished });
+    assert.doesNotMatch(clearHour.text, /No pre-work assigned/);
+    assert.doesNotMatch(clearHour.html, /No pre-work assigned/);
+    assert.doesNotMatch(clearHour.text, /Pre-work/);
+  }
+
+  const otherOnly = summary([
+    assignment({ id: "later", title: "Next month", sessionId: "later-session" }),
+  ]);
+  const otherStudent = sessionReminderEmail({ ...base, audience: "student", prework: otherOnly });
+  assert.match(otherStudent.text, /No pre-work assigned for this session\./);
+  assert.doesNotMatch(otherStudent.text, /Next month/);
 });
 
 test("only this session's unfinished pre-work is listed", () => {
@@ -324,5 +358,13 @@ test("only this session's unfinished pre-work is listed", () => {
     ["Module 1"],
   );
   assert.equal(result.total, 2);
+  assert.equal(result.noneAssigned, false);
   assert.doesNotMatch(result.tutorLine ?? "", /Last week's quiz|Next month|Expired quiz/);
+
+  const onlyOtherSession = summary([
+    assignment({ id: "earlier", title: "Last week's quiz", sessionId: "earlier-session" }),
+    assignment({ id: "later", title: "Next month", sessionId: "later-session" }),
+  ]);
+  assert.equal(onlyOtherSession.noneAssigned, true);
+  assert.equal(onlyOtherSession.items.length, 0);
 });

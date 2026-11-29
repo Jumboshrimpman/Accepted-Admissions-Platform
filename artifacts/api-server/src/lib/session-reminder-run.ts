@@ -390,6 +390,7 @@ async function loadReminderPrework(
       if (!assignment.sessionId) continue;
       const row: ReminderPreworkAssignment = {
         id: assignment.id,
+        sessionId: assignment.sessionId,
         title: assignment.title,
         deliveryPhase: assignment.deliveryPhase,
         status: assignment.status,

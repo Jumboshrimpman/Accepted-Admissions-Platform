@@ -74,10 +74,14 @@ export type SessionReminderPreworkItem = {
   href: string;
 };
 
+export const SESSION_REMINDER_NO_PREWORK = "No pre-work assigned for this session.";
+
 export type SessionReminderPreworkSummary = {
   items: SessionReminderPreworkItem[];
   total: number;
   incomplete: number;
+  /** True when this session has no published, non-reserve pre-work. */
+  noneAssigned: boolean;
   tutorLine: string | null;
 };
 
@@ -198,8 +202,8 @@ function listedPrework(
 
 /**
  * Incomplete published pre-work for one session. Submitted work is counted in
- * the total and left out of the list. An empty list means the email section
- * should be omitted.
+ * the total and left out of the list. No published pre-work sets noneAssigned
+ * so the student email can say so. Submitted work leaves the section out.
  */
 export function summarizeSessionReminderPrework(input: {
   studentUserId: string;
@@ -207,9 +211,11 @@ export function summarizeSessionReminderPrework(input: {
   assignments: readonly ReminderPreworkAssignment[];
 }): SessionReminderPreworkSummary {
   const items: SessionReminderPreworkItem[] = [];
+  let assigned = 0;
   let total = 0;
   for (const assignment of input.assignments) {
     if (!listedPrework(assignment, input.studentUserId, input.sessionId)) continue;
+    assigned += 1;
     const countable = assignment.questions.filter((question, index) =>
       sessionReminderQuestionCounts(question, index),
     );
@@ -237,5 +243,5 @@ export function summarizeSessionReminderPrework(input: {
       : `Pre-work: ${incomplete} of ${total} not submitted (${items
           .map((item) => `${item.title} — ${item.tutorStatus}`)
           .join("; ")})`;
-  return { items, total, incomplete, tutorLine };
+  return { items, total, incomplete, noneAssigned: assigned === 0, tutorLine };
 }

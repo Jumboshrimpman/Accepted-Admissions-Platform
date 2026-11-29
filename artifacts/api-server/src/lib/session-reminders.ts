@@ -22,7 +22,7 @@ import { formatPreworkInstant } from "./prework-reminders.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
 import { SOPHIA_SLEIMAN_EMAIL, studentFacingMeetingUrl, type SessionMeetingInput } from "./session-meeting-url.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
-import { summarizeSessionReminderPrework, type ReminderPreworkAssignment, type SessionReminderPreworkSummary } from "./session-reminder-prework.ts";
+import { SESSION_REMINDER_NO_PREWORK, summarizeSessionReminderPrework, type ReminderPreworkAssignment, type SessionReminderPreworkSummary } from "./session-reminder-prework.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
 import { TAITO_STUDENT_EMAIL } from "./session-schedule.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
@@ -381,20 +381,31 @@ function preworkLines(
   audience: SessionReminderAudience,
   prework: SessionReminderPreworkSummary | null | undefined,
 ): string[] {
-  if (audience === "tutor" || !prework || prework.incomplete === 0) return [];
-  const lines = ["Pre-work still to finish:"];
-  for (const item of prework.items) {
-    lines.push(`${item.title} — ${item.statusLabel}`, item.href);
+  if (audience === "tutor" || !prework) return [];
+  if (prework.items.length > 0) {
+    const lines = ["Pre-work still to finish:"];
+    for (const item of prework.items) {
+      lines.push(`${item.title} — ${item.statusLabel}`, item.href);
+    }
+    return lines;
   }
-  return lines;
+  if (prework.noneAssigned) return [SESSION_REMINDER_NO_PREWORK];
+  return [];
 }
 
 function preworkHtmlBlock(
   audience: SessionReminderAudience,
   prework: SessionReminderPreworkSummary | null | undefined,
 ): string {
-  const lines = preworkLines(audience, prework);
-  if (lines.length === 0 || !prework) return "";
+  if (audience === "tutor" || !prework) return "";
+  if (prework.items.length === 0) {
+    if (!prework.noneAssigned) return "";
+    return `<tr>
+              <td style="padding:8px 32px 0 32px;">
+                <p style="margin:0;font-size:15px;line-height:1.6;color:#33414f;">${escapeHtml(SESSION_REMINDER_NO_PREWORK)}</p>
+              </td>
+            </tr>`;
+  }
   const items = prework.items
     .map(
       (item) =>
