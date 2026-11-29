@@ -21,6 +21,8 @@ import { formatPreworkInstant } from "./prework-reminders.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
 import { SOPHIA_SLEIMAN_EMAIL, studentFacingMeetingUrl, type SessionMeetingInput } from "./session-meeting-url.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
+import { summarizeSessionReminderPrework, type ReminderPreworkAssignment, type SessionReminderPreworkSummary } from "./session-reminder-prework.ts";
+// @ts-expect-error Node's strip-types runner resolves the source extension directly.
 import { TAITO_STUDENT_EMAIL } from "./session-schedule.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
 import { isAdminInboxEmail, verifiedFromAddress, type TransactionalEmailResult } from "./transactional-email.ts";
@@ -78,6 +80,8 @@ export type SessionReminderCandidate = {
    */
   linkedViewers?: SessionReminderPerson[];
   meeting: SessionMeetingInput;
+  /** Published pre-work for this session. Omitted from the email when nothing is unfinished. */
+  prework?: readonly ReminderPreworkAssignment[] | null;
 };
 
 export type SessionReminderEmailInput = {
@@ -95,6 +99,7 @@ export type SessionReminderEmailInput = {
   /** Sophia's student email keeps the #268 copy and clock. */
   legacySophia?: boolean;
   now?: Date;
+  prework?: SessionReminderPreworkSummary | null;
 };
 
 export type PlannedSessionReminder = {
@@ -365,6 +370,46 @@ function reminderLead(input: {
     : "This is a reminder that your session is coming up.";
 }
 
+function preworkLines(
+  audience: SessionReminderAudience,
+  prework: SessionReminderPreworkSummary | null | undefined,
+): string[] {
+  if (!prework || prework.incomplete === 0) return [];
+  if (audience === "tutor") return prework.tutorLine ? [prework.tutorLine] : [];
+  const lines = ["Pre-work still to finish:"];
+  for (const item of prework.items) {
+    lines.push(`${item.title} — ${item.statusLabel}`, item.href);
+  }
+  return lines;
+}
+
+function preworkHtmlBlock(
+  audience: SessionReminderAudience,
+  prework: SessionReminderPreworkSummary | null | undefined,
+): string {
+  const lines = preworkLines(audience, prework);
+  if (lines.length === 0 || !prework) return "";
+  if (audience === "tutor") {
+    return `<tr>
+              <td style="padding:8px 32px 0 32px;">
+                <p style="margin:0;font-size:15px;line-height:1.6;color:#33414f;">${escapeHtml(prework.tutorLine ?? "")}</p>
+              </td>
+            </tr>`;
+  }
+  const items = prework.items
+    .map(
+      (item) =>
+        `<li style="margin:0 0 10px 0;">${escapeHtml(item.title)} — ${escapeHtml(item.statusLabel)}<br><a href="${escapeHtml(item.href)}" style="color:#1e3448;font-weight:600;">${escapeHtml(item.href)}</a></li>`,
+    )
+    .join("");
+  return `<tr>
+              <td style="padding:8px 32px 0 32px;">
+                <p style="margin:0 0 8px 0;font-size:15px;line-height:1.6;color:#1e3448;font-weight:600;">Pre-work still to finish</p>
+                <ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.6;color:#33414f;">${items}</ul>
+              </td>
+            </tr>`;
+}
+
 export function sessionReminderEmail(input: SessionReminderEmailInput): {
   from: string;
   subject: string;
@@ -414,6 +459,8 @@ export function sessionReminderEmail(input: SessionReminderEmailInput): {
   if (meet || legacySophia) {
     lines.push("", "You can also find this session in your portal:", portal);
   }
+  const preworkText = preworkLines(input.audience, input.prework);
+  if (preworkText.length > 0) lines.push("", ...preworkText);
   if (legacySophia) lines.push("", SESSION_REMINDER_LEGACY_SIGN_OFF);
   else lines.push("", SESSION_REMINDER_SIGN_OFF_NAME, SESSION_REMINDER_SIGN_OFF_SITE);
   const joinTarget = legacySophia ? meet : joinUrl;
@@ -440,6 +487,7 @@ export function sessionReminderEmail(input: SessionReminderEmailInput): {
                 <p style="margin:4px 0 0 0;font-size:13px;line-height:1.6;color:#5c6b78;">${escapeHtml(SESSION_REMINDER_SIGN_OFF_SITE)}</p>`;
   const buttonLabel = meet || legacySophia ? "Open your portal" : "Join from your portal";
   const buttonHref = meet || legacySophia ? portal : joinUrl;
+  const preworkHtml = preworkHtmlBlock(input.audience, input.prework);
   const html = `<!doctype html>
 <html lang="en">
   <head>
@@ -482,6 +530,7 @@ export function sessionReminderEmail(input: SessionReminderEmailInput): {
                 <a href="${escapeHtml(buttonHref)}" style="display:inline-block;background:#1e3448;color:#f6f2e9;text-decoration:none;font-size:16px;font-weight:600;padding:14px 26px;border-radius:8px;">${buttonLabel}</a>
               </td>
             </tr>
+            ${preworkHtml}
             <tr>
               <td style="padding:18px 32px 32px 32px;">
                 ${signOffHtml}
@@ -568,6 +617,10 @@ export function planSessionReminders(input: {
           leadHours,
         });
         if (!eligible) continue;
+        const prework = summarizeSessionReminderPrework({
+          studentUserId: session.student.userId ?? "",
+          assignments: session.prework ?? [],
+        });
         const email = sessionReminderEmail({
           recipientName: recipient.person.displayName ?? "",
           studentName: session.student.displayName ?? "",
@@ -582,6 +635,7 @@ export function planSessionReminders(input: {
           timezoneSource: legacySophia ? "admin" : recipient.person.timezoneSource,
           legacySophia,
           now: input.now,
+          prework,
         });
         planned.push({
           sessionId: session.sessionId,

@@ -1,8 +1,14 @@
 import { and, eq, gte, inArray, isNull, lte, ne } from "drizzle-orm";
 import {
+  assignmentQuestionsTable,
+  assignmentsTable,
+  attemptsTable,
   coursesTable,
   db,
+  questionsTable,
+  responsesTable,
   sessionsTable,
+  studentQuizResolutionsTable,
   studentSessionReminderSendsTable,
   usersTable,
 } from "@workspace/db";
@@ -12,6 +18,8 @@ import { isCancelledBooking } from "./session-listing.ts";
 import { logger } from "./logger.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
 import { sendTransactionalEmail } from "./transactional-email.ts";
+// @ts-expect-error Node's strip-types runner resolves the source extension directly.
+import { type ReminderPreworkAssignment, type ReminderPreworkQuestion } from "./session-reminder-prework.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
 import { SESSION_REMINDER_INTERVAL_MS, SESSION_REMINDER_ONE_DAY_HOURS, deliverSessionReminders, isSessionReminderStudent, planSessionReminders, sessionReminderAllowlistFromEnv, sessionReminderClaimKey, startSessionReminderTick as startTick, type PlannedSessionReminder, type SessionReminderAudience, type SessionReminderCandidate, type SessionReminderKind, type SessionReminderPerson } from "./session-reminders.ts";
 
@@ -136,6 +144,10 @@ export async function runSessionReminders(input?: {
 
   const tutorById = new Map(tutors.map((tutor) => [tutor.id, tutor]));
   const courseById = new Map(courses.map((course) => [course.id, course]));
+  const preworkBySession = await loadReminderPrework(
+    sessionIds,
+    eligible.map((row) => row.clientUserId).filter((id): id is string => Boolean(id)),
+  );
 
   const sessions: SessionReminderCandidate[] = eligible.map((session) => {
     const tutor = session.tutorUserId ? tutorById.get(session.tutorUserId) : undefined;
@@ -175,6 +187,7 @@ export async function runSessionReminders(input?: {
         tutorEmail: tutor?.email ?? null,
         dedicatedMeetUrl: session.studentDedicatedMeetUrl,
       },
+      prework: session.clientUserId ? preworkBySession.get(session.clientUserId)?.get(session.sessionId) ?? [] : [],
     };
   });
 
@@ -232,6 +245,145 @@ type ReminderCourseRow = {
   meetUrl: string | null;
   term: string;
 };
+
+async function loadReminderPrework(
+  sessionIds: string[],
+  studentIds: string[],
+): Promise<Map<string, Map<string, ReminderPreworkAssignment[]>>> {
+  const byStudent = new Map<string, Map<string, ReminderPreworkAssignment[]>>();
+  if (sessionIds.length === 0 || studentIds.length === 0) return byStudent;
+  const assignments = await db
+    .select({
+      id: assignmentsTable.id,
+      sessionId: assignmentsTable.sessionId,
+      title: assignmentsTable.title,
+      deliveryPhase: assignmentsTable.deliveryPhase,
+      status: assignmentsTable.status,
+      assignedStudentUserId: assignmentsTable.assignedStudentUserId,
+      hardChallengeReserve: assignmentsTable.hardChallengeReserve,
+    })
+    .from(assignmentsTable)
+    .where(inArray(assignmentsTable.sessionId, sessionIds));
+  if (assignments.length === 0) return byStudent;
+  const assignmentIds = assignments.map((row) => row.id);
+  const [links, attempts, resolutions] = await Promise.all([
+    db
+      .select({
+        assignmentId: assignmentQuestionsTable.assignmentId,
+        position: assignmentQuestionsTable.position,
+        id: questionsTable.id,
+        reviewStatus: questionsTable.reviewStatus,
+        prompt: questionsTable.prompt,
+        stimulus: questionsTable.stimulus,
+        choices: questionsTable.choices,
+        questionType: questionsTable.questionType,
+        correctAnswer: questionsTable.correctAnswer,
+        subject: questionsTable.subject,
+        domain: questionsTable.domain,
+        tags: questionsTable.tags,
+      })
+      .from(assignmentQuestionsTable)
+      .innerJoin(questionsTable, eq(questionsTable.id, assignmentQuestionsTable.questionId))
+      .where(inArray(assignmentQuestionsTable.assignmentId, assignmentIds)),
+    db
+      .select({
+        id: attemptsTable.id,
+        assignmentId: attemptsTable.assignmentId,
+        userId: attemptsTable.userId,
+        status: attemptsTable.status,
+        startedAt: attemptsTable.startedAt,
+      })
+      .from(attemptsTable)
+      .where(
+        and(
+          inArray(attemptsTable.assignmentId, assignmentIds),
+          inArray(attemptsTable.userId, studentIds),
+        ),
+      ),
+    db
+      .select({
+        studentUserId: studentQuizResolutionsTable.studentUserId,
+        assignmentId: studentQuizResolutionsTable.assignmentId,
+      })
+      .from(studentQuizResolutionsTable)
+      .where(
+        and(
+          inArray(studentQuizResolutionsTable.assignmentId, assignmentIds),
+          inArray(studentQuizResolutionsTable.studentUserId, studentIds),
+        ),
+      ),
+  ]);
+  const attemptIds = attempts.map((row) => row.id);
+  const responses = attemptIds.length
+    ? await db
+        .select({
+          attemptId: responsesTable.attemptId,
+          questionId: responsesTable.questionId,
+          finalAnswer: responsesTable.finalAnswer,
+        })
+        .from(responsesTable)
+        .where(inArray(responsesTable.attemptId, attemptIds))
+    : [];
+  const questionsByAssignment = new Map<string, ReminderPreworkQuestion[]>();
+  const ordered = [...links].sort((left, right) => Number(left.position) - Number(right.position));
+  for (const link of ordered) {
+    const list = questionsByAssignment.get(link.assignmentId) ?? [];
+    list.push({
+      id: link.id,
+      reviewStatus: link.reviewStatus,
+      prompt: link.prompt,
+      stimulus: link.stimulus,
+      choices: link.choices,
+      questionType: link.questionType,
+      correctAnswer: link.correctAnswer,
+      subject: link.subject,
+      domain: link.domain,
+      tags: link.tags,
+    });
+    questionsByAssignment.set(link.assignmentId, list);
+  }
+  const answersByAttempt = new Map<string, ReminderPreworkAssignment["attempts"][number]["answers"]>();
+  for (const response of responses) {
+    const list = answersByAttempt.get(response.attemptId) ?? [];
+    list.push({ questionId: response.questionId, finalAnswer: response.finalAnswer });
+    answersByAttempt.set(response.attemptId, list);
+  }
+  const attemptsByAssignment = new Map<string, Map<string, ReminderPreworkAssignment["attempts"]>>();
+  for (const attempt of attempts) {
+    const byUser = attemptsByAssignment.get(attempt.assignmentId) ?? new Map();
+    const list = byUser.get(attempt.userId) ?? [];
+    list.push({
+      status: attempt.status,
+      startedAt: attempt.startedAt,
+      answers: answersByAttempt.get(attempt.id) ?? [],
+    });
+    byUser.set(attempt.userId, list);
+    attemptsByAssignment.set(attempt.assignmentId, byUser);
+  }
+  const resolved = new Set(resolutions.map((row) => `${row.studentUserId}:${row.assignmentId}`));
+  for (const studentId of studentIds) {
+    const bySession = new Map<string, ReminderPreworkAssignment[]>();
+    for (const assignment of assignments) {
+      if (!assignment.sessionId) continue;
+      const row: ReminderPreworkAssignment = {
+        id: assignment.id,
+        title: assignment.title,
+        deliveryPhase: assignment.deliveryPhase,
+        status: assignment.status,
+        assignedStudentUserId: assignment.assignedStudentUserId,
+        hardChallengeReserve: assignment.hardChallengeReserve,
+        resolved: resolved.has(`${studentId}:${assignment.id}`),
+        questions: questionsByAssignment.get(assignment.id) ?? [],
+        attempts: attemptsByAssignment.get(assignment.id)?.get(studentId) ?? [],
+      };
+      const list = bySession.get(assignment.sessionId) ?? [];
+      list.push(row);
+      bySession.set(assignment.sessionId, list);
+    }
+    byStudent.set(studentId, bySession);
+  }
+  return byStudent;
+}
 
 async function loadReminderTutors(tutorIds: string[]): Promise<ReminderTutorRow[]> {
   if (tutorIds.length === 0) return [];
