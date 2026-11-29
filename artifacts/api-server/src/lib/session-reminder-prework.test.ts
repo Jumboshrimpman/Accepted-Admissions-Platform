@@ -3,6 +3,12 @@ import test from "node:test";
 // @ts-expect-error Node's strip-types test runner resolves the source extension directly.
 import { sessionReminderEmail } from "./session-reminders.ts";
 // @ts-expect-error Node's strip-types test runner resolves the source extension directly.
+import { assignmentQuestionShape } from "./assignment-visibility.ts";
+// @ts-expect-error Node's strip-types test runner resolves the source extension directly.
+import { isStudentUsableServedQuestion } from "./sat-bank-diagnostic-quality.ts";
+// @ts-expect-error Node's strip-types test runner resolves the source extension directly.
+import { isStudentAnswerableQuizQuestion } from "../../../accepted-admissions/src/lib/quiz-figure-primary.ts";
+// @ts-expect-error Node's strip-types test runner resolves the source extension directly.
 import {
   sessionReminderQuestionCounts,
   sessionReminderQuizUrl,
@@ -74,6 +80,44 @@ test("question totals skip items students cannot answer and keep IELTS items", (
     correctAnswer: "a",
   });
   assert.equal(sessionReminderQuestionCounts(ielts), true);
+});
+
+test("a reviewed SPR that is answerable but not served does not count", () => {
+  const spr = question("spr-math", {
+    questionType: "spr",
+    presentation: "text",
+    prompt: "A rectangle is 12 feet long and 8 feet wide. What is its area in square feet?",
+    choices: [],
+    correctAnswer: "96",
+    tags: [],
+  });
+  const shaped = assignmentQuestionShape(spr, { position: 0 });
+  assert.equal(isStudentAnswerableQuizQuestion(shaped), true);
+  assert.equal(isStudentUsableServedQuestion(spr), false);
+  assert.equal(sessionReminderQuestionCounts(spr), false);
+  const counted = summary([
+    assignment({
+      id: "mixed",
+      title: "Mixed set",
+      questions: [question("shown"), spr],
+    }),
+  ]);
+  assert.equal(counted.items[0]?.statusLabel, "Not started");
+  const paused = summary([
+    assignment({
+      id: "mixed",
+      title: "Mixed set",
+      questions: [question("shown"), spr],
+      attempts: [
+        {
+          status: "active",
+          startedAt: "2026-11-27T16:00:00.000Z",
+          answers: [{ questionId: "shown", finalAnswer: "A" }],
+        },
+      ],
+    }),
+  ]);
+  assert.equal(paused.items[0]?.statusLabel, "In progress — 1 of 1 answered");
 });
 
 test("none, partial, all submitted, and paused pre-work", () => {

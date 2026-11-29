@@ -144,12 +144,11 @@ export async function runSessionReminders(input?: {
 
   const tutorById = new Map(tutors.map((tutor) => [tutor.id, tutor]));
   const courseById = new Map(courses.map((course) => [course.id, course]));
-  const preworkBySession = await loadReminderPrework(
-    sessionIds,
-    eligible.map((row) => row.clientUserId).filter((id): id is string => Boolean(id)),
-  );
 
-  const sessions: SessionReminderCandidate[] = eligible.map((session) => {
+  const sessionsFor = (
+    preworkBySession: Map<string, Map<string, ReminderPreworkAssignment[]>>,
+  ): SessionReminderCandidate[] =>
+    eligible.map((session) => {
     const tutor = session.tutorUserId ? tutorById.get(session.tutorUserId) : undefined;
     const course = courseById.get(session.courseId);
     return {
@@ -187,11 +186,14 @@ export async function runSessionReminders(input?: {
         tutorEmail: tutor?.email ?? null,
         dedicatedMeetUrl: session.studentDedicatedMeetUrl,
       },
-      prework: session.clientUserId ? preworkBySession.get(session.clientUserId)?.get(session.sessionId) ?? [] : [],
+      prework: session.clientUserId
+        ? preworkBySession.get(session.clientUserId)?.get(session.sessionId) ?? []
+        : [],
     };
   });
 
-  const planned = planSessionReminders({ now, allowlist, sessions });
+  let sessions = sessionsFor(new Map());
+  let planned = planSessionReminders({ now, allowlist, sessions });
   const alreadySentKeys = new Set(
     priorSends.map((row) =>
       sessionReminderClaimKey({
@@ -201,6 +203,24 @@ export async function runSessionReminders(input?: {
       }),
     ),
   );
+  if (!dryRun) {
+    const sending = planned.filter(
+      (item) => !alreadySentKeys.has(sessionReminderClaimKey(item)),
+    );
+    const sendSessionIds = [...new Set(sending.map((item) => item.sessionId))];
+    if (sendSessionIds.length > 0) {
+      const sendStudentIds = [
+        ...new Set(
+          eligible
+            .filter((row) => row.clientUserId && sendSessionIds.includes(row.sessionId))
+            .map((row) => row.clientUserId as string),
+        ),
+      ];
+      const preworkBySession = await loadReminderPrework(sendSessionIds, sendStudentIds);
+      sessions = sessionsFor(preworkBySession);
+      planned = planSessionReminders({ now, allowlist, sessions });
+    }
+  }
   const delivery = await deliverSessionReminders({
     planned,
     dryRun,
@@ -251,7 +271,9 @@ async function loadReminderPrework(
   studentIds: string[],
 ): Promise<Map<string, Map<string, ReminderPreworkAssignment[]>>> {
   const byStudent = new Map<string, Map<string, ReminderPreworkAssignment[]>>();
-  if (sessionIds.length === 0 || studentIds.length === 0) return byStudent;
+  const uniqueSessionIds = [...new Set(sessionIds)];
+  const uniqueStudentIds = [...new Set(studentIds)];
+  if (uniqueSessionIds.length === 0 || uniqueStudentIds.length === 0) return byStudent;
   const assignments = await db
     .select({
       id: assignmentsTable.id,
@@ -263,7 +285,7 @@ async function loadReminderPrework(
       hardChallengeReserve: assignmentsTable.hardChallengeReserve,
     })
     .from(assignmentsTable)
-    .where(inArray(assignmentsTable.sessionId, sessionIds));
+    .where(inArray(assignmentsTable.sessionId, uniqueSessionIds));
   if (assignments.length === 0) return byStudent;
   const assignmentIds = assignments.map((row) => row.id);
   const [links, attempts, resolutions] = await Promise.all([
@@ -297,7 +319,7 @@ async function loadReminderPrework(
       .where(
         and(
           inArray(attemptsTable.assignmentId, assignmentIds),
-          inArray(attemptsTable.userId, studentIds),
+          inArray(attemptsTable.userId, uniqueStudentIds),
         ),
       ),
     db
@@ -309,7 +331,7 @@ async function loadReminderPrework(
       .where(
         and(
           inArray(studentQuizResolutionsTable.assignmentId, assignmentIds),
-          inArray(studentQuizResolutionsTable.studentUserId, studentIds),
+          inArray(studentQuizResolutionsTable.studentUserId, uniqueStudentIds),
         ),
       ),
   ]);
@@ -339,6 +361,7 @@ async function loadReminderPrework(
       subject: link.subject,
       domain: link.domain,
       tags: link.tags,
+      position: Number(link.position),
     });
     questionsByAssignment.set(link.assignmentId, list);
   }
@@ -361,7 +384,7 @@ async function loadReminderPrework(
     attemptsByAssignment.set(attempt.assignmentId, byUser);
   }
   const resolved = new Set(resolutions.map((row) => `${row.studentUserId}:${row.assignmentId}`));
-  for (const studentId of studentIds) {
+  for (const studentId of uniqueStudentIds) {
     const bySession = new Map<string, ReminderPreworkAssignment[]>();
     for (const assignment of assignments) {
       if (!assignment.sessionId) continue;

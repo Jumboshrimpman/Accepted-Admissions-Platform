@@ -8,6 +8,8 @@
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
 import { isStudentAnswerableQuizQuestion } from "../../../accepted-admissions/src/lib/quiz-figure-primary.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
+import { assignmentQuestionShape } from "./assignment-visibility.ts";
+// @ts-expect-error Node's strip-types runner resolves the source extension directly.
 import { isCuratedFullLengthPracticeQuestion } from "./curated-full-length.ts";
 // @ts-expect-error Node's strip-types runner resolves the source extension directly.
 import { PREWORK_REMINDER_PORTAL_BASE_URL } from "./prework-reminders.ts";
@@ -37,6 +39,12 @@ export type ReminderPreworkQuestion = {
   section?: string | null;
   examFamily?: string | null;
   tags?: string[] | null;
+  skill?: string | null;
+  difficulty?: string | null;
+  explanation?: string | null;
+  extractGaps?: Record<string, unknown> | null;
+  position?: number | null;
+  predictionFirst?: boolean | null;
 };
 
 export type ReminderPreworkAttempt = {
@@ -78,40 +86,50 @@ export function sessionReminderQuizUrl(assignmentId: string): string {
   return `${PREWORK_REMINDER_PORTAL_BASE_URL}/portal/assignments/${assignmentId}`;
 }
 
-/** A question the student can actually answer on this quiz. */
-export function sessionReminderQuestionCounts(question: ReminderPreworkQuestion): boolean {
-  const review = (question.reviewStatus ?? "reviewed").trim().toLowerCase();
+/**
+ * Count a question only when the student quiz would show it.
+ * The serve list is reviewed or approved, and usable or an authored/curated
+ * exception. The page then drops anything `isStudentAnswerableQuizQuestion`
+ * rejects on the shaped item. Both have to pass.
+ */
+export function sessionReminderQuestionCounts(question: ReminderPreworkQuestion, index = 0): boolean {
+  const review = (question.reviewStatus ?? "").trim().toLowerCase();
   if (review !== "reviewed" && review !== "approved") return false;
-  const answerable = isStudentAnswerableQuizQuestion({
-    prompt: question.prompt ?? "",
-    stimulus: question.stimulus,
-    choices: (question.choices ?? []).map((choice) => ({
-      id: choice.id ?? "",
-      label: choice.label ?? "",
-      text: choice.text ?? "",
-    })),
-    presentation: question.presentation === "figure_primary" ? "figure_primary" : "text",
-    questionType: question.questionType,
-    curated: question.curated,
-  });
-  const usable = isStudentUsableServedQuestion({
-    id: question.id,
-    prompt: question.prompt,
-    stimulus: question.stimulus,
-    choices: question.choices,
-    questionType: question.questionType,
-    correctAnswer: question.correctAnswer,
-    subject: question.subject,
-    domain: question.domain,
-    section: question.section,
-    examFamily: question.examFamily,
-  });
-  return (
-    answerable ||
-    usable ||
+  const served =
+    isStudentUsableServedQuestion({
+      id: question.id,
+      prompt: question.prompt,
+      stimulus: question.stimulus,
+      choices: question.choices,
+      questionType: question.questionType,
+      correctAnswer: question.correctAnswer,
+      subject: question.subject,
+      domain: question.domain,
+      section: question.section,
+      examFamily: question.examFamily,
+    }) ||
     isXavierAuthoredFollowUpQuestion(question) ||
-    isCuratedFullLengthPracticeQuestion(question)
+    isCuratedFullLengthPracticeQuestion(question);
+  if (!served) return false;
+  const shaped = assignmentQuestionShape(
+    {
+      id: question.id,
+      subject: question.subject,
+      questionType: question.questionType,
+      prompt: question.prompt,
+      stimulus: question.stimulus,
+      choices: question.choices,
+      correctAnswer: question.correctAnswer,
+      explanation: question.explanation,
+      skill: question.skill,
+      domain: question.domain,
+      difficulty: question.difficulty,
+      tags: question.tags,
+      extractGaps: question.extractGaps,
+    },
+    { position: question.position ?? index, predictionFirst: question.predictionFirst },
   );
+  return isStudentAnswerableQuizQuestion(shaped);
 }
 
 function attemptTime(value: Date | string): number {
@@ -188,7 +206,9 @@ export function summarizeSessionReminderPrework(input: {
   let total = 0;
   for (const assignment of input.assignments) {
     if (!listedPrework(assignment, input.studentUserId)) continue;
-    const countable = assignment.questions.filter(sessionReminderQuestionCounts);
+    const countable = assignment.questions.filter((question, index) =>
+      sessionReminderQuestionCounts(question, index),
+    );
     if (countable.length === 0) continue;
     total += 1;
     const ids = new Set(countable.map((question) => question.id));
