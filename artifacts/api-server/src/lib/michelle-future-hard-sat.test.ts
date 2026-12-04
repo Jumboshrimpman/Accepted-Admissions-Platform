@@ -5,6 +5,8 @@ import test from "node:test";
 import { MICHELLE_MAKAREM_USER_ID, MICHELLE_NOV16_SOPHIA_LAMAS_SESSION_ID } from "./no-auto-prework-clients.ts";
 // @ts-expect-error Native Node test execution requires the source extension.
 import { isMichelleFutureHardSatSession } from "./sat-hard-sets.ts";
+// @ts-expect-error Native Node test execution requires the source extension.
+import { XAVIER_MORALES_USER_ID } from "./skips-auto-prework-tutors.ts";
 
 const michelle = {
   clientUserId: MICHELLE_MAKAREM_USER_ID,
@@ -46,6 +48,13 @@ test("Michelle's Nov 16 session is never selected for a hard-set refresh", () =>
     }),
     true,
   );
+  const michelleWithXavier = {
+    ...michelle,
+    id: "91ef8c28-9455-4c9c-aa37-d19881d50666",
+    dateTime: new Date("2026-11-22T17:00:00.000Z"),
+    tutorUserId: XAVIER_MORALES_USER_ID,
+  };
+  assert.equal(isMichelleFutureHardSatSession(michelleWithXavier), true);
   assert.equal(
     isMichelleFutureHardSatSession({
       ...michelle,

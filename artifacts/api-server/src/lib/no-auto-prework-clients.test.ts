@@ -56,6 +56,9 @@ test("hard session sets skip only the pre-work half for those clients", () => {
   const source = readFileSync(new URL("./sat-hard-sets.ts", import.meta.url), "utf8");
   const start = source.indexOf("export async function ensureHardSatSessionSets(");
   const body = source.slice(start, source.indexOf("\n}\n", start));
-  assert.match(body, /skipsAutoPrework\(session\)\s*\?\s*null\s*:\s*await ensureHardSatPrework\(session, actorUserId\)/);
+  assert.match(
+    body,
+    /skipsAutoPrework\(session\)\s*\|\|\s*skipsAutoPreworkForTutor\(session\)\s*\?\s*null\s*:\s*await ensureHardSatPrework\(session, actorUserId\)/,
+  );
   assert.match(body, /const inSession = await ensureHardSatInSession\(session\);/);
 });

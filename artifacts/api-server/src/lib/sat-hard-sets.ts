@@ -65,6 +65,7 @@ import {
   MICHELLE_NOV16_SOPHIA_LAMAS_SESSION_ID,
   skipsAutoPrework,
 } from "./no-auto-prework-clients.ts";
+import { skipsAutoPreworkForTutor } from "./skips-auto-prework-tutors.ts";
 import { isMichelleOriginalHardSourceKey } from "./michelle-sat-sections.ts";
 import { formatMichelleHardAssignmentTitle } from "./michelle-hard-assignment-title.ts";
 import { michelleXavierHardMathBankRecords } from "./michelle-xavier-hard-math.ts";
@@ -523,6 +524,7 @@ export function hardSatShortfallNote(input: {
   inSessionSets: readonly HardSatAssignedSetCheck[];
   fullPrework: number;
   fullInSession: number;
+  requirePrework?: boolean;
 }): string | null {
   const lines: string[] = [];
   const describe = (
@@ -536,7 +538,9 @@ export function hardSatShortfallNote(input: {
     const attached = sets.reduce((max, set) => Math.max(max, set.questionCount), 0);
     lines.push(`${label} has ${attached} of ${target} hard questions`);
   };
-  describe("Pre-work set", input.preworkSets, input.fullPrework);
+  if (input.requirePrework !== false) {
+    describe("Pre-work set", input.preworkSets, input.fullPrework);
+  }
   describe("In-session set", input.inSessionSets, input.fullInSession);
   if (lines.length === 0) return null;
   const which = lines.length === 1 ? "that set" : "those sets";
@@ -547,20 +551,21 @@ export function hardSatShortfallNote(input: {
  * The empty-pool alert is stale only when one pre-work assignment and one
  * in-session assignment are each a full hard set. Question counts from
  * separate assignments do not add up, and a set counts only when every
- * attached question is in the hard pool.
+ * attached question is in the hard pool. Tutors who assign their own modules
+ * pass requirePrework false, so a missing pre-work set does not keep the alert.
  */
 export function hardSatShortfallBlockedByAssignedSet(input: {
   preworkSets: readonly HardSatAssignedSetCheck[];
   inSessionSets: readonly HardSatAssignedSetCheck[];
   fullPrework: number;
   fullInSession: number;
+  requirePrework?: boolean;
 }): boolean {
   const oneFullHardSet = (sets: readonly HardSatAssignedSetCheck[], size: number) =>
     size > 0 && sets.some((set) => set.everyKeyIsHard && set.questionCount >= size);
-  return (
-    oneFullHardSet(input.preworkSets, input.fullPrework) &&
-    oneFullHardSet(input.inSessionSets, input.fullInSession)
-  );
+  const preworkReady =
+    input.requirePrework === false || oneFullHardSet(input.preworkSets, input.fullPrework);
+  return preworkReady && oneFullHardSet(input.inSessionSets, input.fullInSession);
 }
 
 async function assignedHardSetChecks(session: SessionRow): Promise<{
@@ -659,6 +664,7 @@ async function suppressShortfallWhenAssigned(session: SessionRow, target: number
       inSessionSets: sets.inSessionSets,
       fullPrework: HARD_SAT_PREWORK_MIN_COMPLETE,
       fullInSession: target,
+      requirePrework: !skipsAutoPreworkForTutor(session),
     })
   ) {
     return false;
@@ -714,11 +720,13 @@ export async function describeHardSatSessionPrep(session: SessionRow): Promise<{
     questionCount += info.questionCount;
     if (info.attempts > 0) duringAttempted = true;
   }
+  const requirePrework = !skipsAutoPreworkForTutor(session);
   const needsQuestions = !hardSatShortfallBlockedByAssignedSet({
     preworkSets,
     inSessionSets,
     fullPrework: HARD_SAT_PREWORK_MIN_COMPLETE,
     fullInSession: target,
+    requirePrework,
   });
   if (duringAttempted && !needsQuestions) {
     return {
@@ -735,6 +743,7 @@ export async function describeHardSatSessionPrep(session: SessionRow): Promise<{
         inSessionSets,
         fullPrework: HARD_SAT_PREWORK_MIN_COMPLETE,
         fullInSession: target,
+        requirePrework,
       }) ??
       "The hard SAT bank did not fill a short set. No partial or standard questions were added.")
     : `Hard SAT set: ${preworkCount} pre-work questions and ${questionCount} in-session module 2 questions. The in-session set is not timed.`;
@@ -1570,10 +1579,12 @@ export async function ensureHardSatSessionSets(
     return { difficulty, inSessionStatus: "attempted" };
   }
   // skipped or exhausted: keep the existing official hard picker.
-  // Clients with no automatic pre-work keep their in-session set only.
-  const prework = skipsAutoPrework(session)
-    ? null
-    : await ensureHardSatPrework(session, actorUserId);
+  // Clients with no automatic pre-work, and tutors who assign their own
+  // modules, keep their in-session set only.
+  const prework =
+    skipsAutoPrework(session) || skipsAutoPreworkForTutor(session)
+      ? null
+      : await ensureHardSatPrework(session, actorUserId);
   const inSession = await ensureHardSatInSession(session);
   if (prework?.action === "shortfall" || inSession.status === "unavailable") {
     return { difficulty, inSessionStatus: "unavailable" };
