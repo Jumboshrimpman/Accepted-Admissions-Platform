@@ -19,7 +19,7 @@ import {
   type AdminSubmission,
   type QuestionBankItem,
 } from "@workspace/api-client-react";
-import { ArrowLeft, CheckCircle2, ClipboardList, Edit3, Plus } from "lucide-react";
+import { ArrowLeft, CheckCircle2, ChevronDown, ClipboardList, Edit3, Plus } from "lucide-react";
 import { GenerateQuestionsCard } from "@/components/generate-questions-card";
 import { GenerateDraftsCard, apiErrorText } from "@/components/question-bank-authoring";
 import { isReusableBankQuiz } from "@/lib/assignable-bank-quizzes";
@@ -38,6 +38,23 @@ import { Textarea } from "@/components/ui/textarea";
 import { adminCurriculumHref, readAdminCurriculumSearch } from "@/lib/admin-curriculum-location";
 import { quizShowsFormattedMath } from "@/lib/quiz-math";
 import { QuizMathText } from "@/components/quiz-math-text";
+import { QuizReadableText } from "@/components/quiz-readable-text";
+
+const ADD_QUESTIONS_HELP =
+  "Generate questions for this quiz, or review a bank question and add it. Template drafts stay experimental.";
+
+const MATH_BANK_DOMAINS = new Set([
+  "algebra",
+  "advanced math",
+  "problem-solving and data analysis",
+  "geometry and trigonometry",
+]);
+
+function bankFormatsMath(item: Pick<QuestionBankItem, "subject" | "domain" | "tags">): boolean {
+  if (/\bmath\b/i.test(item.subject) || /\bmath\b/i.test(item.domain)) return true;
+  if (MATH_BANK_DOMAINS.has(item.domain.trim().toLowerCase())) return true;
+  return item.tags.some((tag: string) => /\bmath\b/i.test(tag));
+}
 
 function errorText(error: unknown): string {
   const data = (error as { data?: { error?: string; conflicts?: string[] } } | null)?.data;
@@ -447,16 +464,13 @@ function QuizQuestionEditor({
   const updateQuestion = useUpdateQuestionBankItem();
   const removeQuestion = useRemoveQuestionFromAssignment();
   const [generated, setGenerated] = useState<QuestionBankItem[]>([]);
-  const [questionId, setQuestionId] = useState("");
   const [message, setMessage] = useState("");
+  const [showAdd, setShowAdd] = useState(false);
   const attachedIds = new Set((data?.questions ?? []).map((item) => item.id));
   const pendingDrafts = generated.filter((item) => !attachedIds.has(item.id));
   const attachableBank = bank.filter(
     (item) => item.reviewStatus !== "rejected" && !attachedIds.has(item.id),
   );
-  const attachableId = attachableBank.some((item) => item.id === questionId)
-    ? questionId
-    : (attachableBank[0]?.id || "");
   const addToQuiz = (id: string) => {
     attach.mutate(
       { assignmentId: quiz.id, data: { questionId: id } },
@@ -548,63 +562,85 @@ function QuizQuestionEditor({
         {(data?.questions ?? []).length === 0 && !isLoading ? (
           <p className="text-sm text-muted-foreground">No questions yet. Generate them for this quiz or add one from the bank.</p>
         ) : null}
-        <GenerateQuestionsCard
-          assignmentId={quiz.id}
-          defaultSkill={quiz.subject}
-          subject={quiz.subject}
-          onGenerated={onChanged}
-        />
-        <div className="rounded-xl border bg-muted/20 p-3">
-          <GenerateDraftsCard
-            courseId={quiz.courseId}
-            compact
-            onGenerated={(items) => {
-              setGenerated(items);
-              items.forEach((item) => addToQuiz(item.id));
-            }}
-            onChanged={onChanged}
-          />
-        </div>
-        {pendingDrafts.length > 0 ? (
-          <div className="space-y-2" data-testid="quiz-generated-drafts">
-            <p className="text-sm font-medium">Adding drafts to this quiz…</p>
-            {pendingDrafts.map((question) => (
-              <div key={question.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 text-sm">
-                <p className="min-w-0 flex-1">{question.prompt}</p>
-                <Button
-                  size="sm"
-                  disabled={updateQuestion.isPending || attach.isPending || attachedIds.has(question.id)}
-                  onClick={() => addToQuiz(question.id)}
-                >
-                  <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Add to quiz
-                </Button>
-              </div>
-            ))}
-          </div>
-        ) : null}
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          {attachableBank.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No extra bank questions to attach. Generate drafts on this quiz instead.</p>
-          ) : (
-            <>
-              <select
-                aria-label="Bank question to add"
-                className="h-9 max-w-xl rounded-md border bg-background px-2 text-sm"
-                value={attachableId}
-                onChange={(event) => setQuestionId(event.target.value)}
-              >
-                {attachableBank.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.skill} · {item.prompt.slice(0, 80)}
-                  </option>
+        <button
+          type="button"
+          className="flex w-full items-center justify-between gap-3 rounded-xl border bg-muted/30 px-3 py-3 text-left"
+          aria-expanded={showAdd}
+          data-testid="quiz-add-questions-toggle"
+          onClick={() => setShowAdd((value) => !value)}
+        >
+          <span className="flex min-w-0 items-center gap-2 font-semibold">
+            <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${showAdd ? "rotate-180" : ""}`} />
+            Add questions ({attachableBank.length} available)
+          </span>
+          <Badge variant="outline">{attachableBank.length} available</Badge>
+        </button>
+        <div hidden={!showAdd} className="space-y-4" data-testid="quiz-add-questions-panel">
+            <p className="text-sm text-muted-foreground">{ADD_QUESTIONS_HELP}</p>
+            <GenerateQuestionsCard
+              assignmentId={quiz.id}
+              defaultSkill={quiz.subject}
+              subject={quiz.subject}
+              onGenerated={onChanged}
+            />
+            <div className="rounded-xl border bg-muted/20 p-3">
+              <GenerateDraftsCard
+                courseId={quiz.courseId}
+                compact
+                onGenerated={(items) => {
+                  setGenerated(items);
+                  items.forEach((item) => addToQuiz(item.id));
+                }}
+                onChanged={onChanged}
+              />
+            </div>
+            {pendingDrafts.length > 0 ? (
+              <div className="space-y-2" data-testid="quiz-generated-drafts">
+                <p className="text-sm font-medium">Adding drafts to this quiz…</p>
+                {pendingDrafts.map((question) => (
+                  <div key={question.id} className="flex flex-col gap-2 rounded-lg border bg-background p-3 text-sm sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0 flex-1">
+                      <QuizReadableText text={question.prompt} formatMath={bankFormatsMath(question)} />
+                    </div>
+                    <Button
+                      size="sm"
+                      className="shrink-0"
+                      disabled={updateQuestion.isPending || attach.isPending || attachedIds.has(question.id)}
+                      onClick={() => addToQuiz(question.id)}
+                    >
+                      <CheckCircle2 className="mr-1 h-3.5 w-3.5" /> Add to quiz
+                    </Button>
+                  </div>
                 ))}
-              </select>
-              <Button size="sm" disabled={attach.isPending || !attachableId} onClick={() => addToQuiz(attachableId)}>
-                Add to this quiz
-              </Button>
-            </>
-          )}
-        </div>
+              </div>
+            ) : null}
+            {attachableBank.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No extra bank questions to attach. Generate drafts on this quiz instead.</p>
+            ) : (
+              <ul className="max-h-[min(32rem,70vh)] space-y-3 overflow-y-auto" data-testid="quiz-add-questions-bank">
+                {attachableBank.map((item) => (
+                  <li key={item.id} className="space-y-2 rounded-lg border bg-background p-3">
+                    <p className="text-xs font-medium text-muted-foreground">{item.skill}</p>
+                    {item.stimulus ? <QuizReadableText text={item.stimulus} formatMath={bankFormatsMath(item)} /> : null}
+                    <QuizReadableText text={item.prompt} formatMath={bankFormatsMath(item)} />
+                    {item.choices.length > 0 ? (
+                      <ul className="space-y-1">
+                        {item.choices.map((choice: { id: string; label: string; text: string }) => (
+                          <li key={choice.id} className="flex items-start gap-2 break-words text-sm leading-relaxed">
+                            <span className="shrink-0 font-medium">{choice.label}.</span>
+                            <QuizReadableText className="min-w-0 flex-1" text={choice.text} formatMath={bankFormatsMath(item)} />
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    <Button size="sm" disabled={attach.isPending} onClick={() => addToQuiz(item.id)}>
+                      Add to this quiz
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
       </CardContent>
     </Card>
   );
@@ -656,13 +692,12 @@ function QuizQuestionEditorCard({
       <div className="grid gap-3">
         <div className="space-y-2">
           <Label>Prompt</Label>
-          {formatMath ? (
-            <div className="rounded-md bg-muted/40 p-3 text-sm" data-testid="quiz-math-preview">
-              <QuizMathText text={draftPrompt} />
-            </div>
-          ) : null}
+          <div className="rounded-md bg-muted/40 p-3" data-testid="quiz-math-preview">
+            <QuizReadableText text={draftPrompt} formatMath={formatMath} />
+          </div>
           <Textarea
             aria-label={`Question ${index} prompt`}
+            className="min-h-28"
             value={draftPrompt}
             onChange={(event) => setDraftPrompt(event.target.value)}
           />
@@ -678,18 +713,23 @@ function QuizQuestionEditorCard({
         <div className="space-y-2">
           <Label>Answer choices</Label>
           {draftChoices.map((choice, choiceIndex) => (
-            <Input
-              key={choice.id || choice.label || choiceIndex}
-              aria-label={`Question ${index} choice ${choice.label || choiceIndex + 1}`}
-              value={choice.text}
-              onChange={(event) =>
-                setDraftChoices((current) =>
-                  current.map((item, itemIndex) =>
-                    itemIndex === choiceIndex ? { ...item, text: event.target.value } : item,
-                  ),
-                )
-              }
-            />
+            <div key={choice.id || choice.label || choiceIndex} className="space-y-1">
+              <p className="break-words text-sm leading-relaxed">
+                <span className="font-medium">{choice.label || choiceIndex + 1}.</span>{" "}
+                {formatMath ? <QuizMathText text={choice.text} /> : choice.text}
+              </p>
+              <Input
+                aria-label={`Question ${index} choice ${choice.label || choiceIndex + 1}`}
+                value={choice.text}
+                onChange={(event) =>
+                  setDraftChoices((current) =>
+                    current.map((item, itemIndex) =>
+                      itemIndex === choiceIndex ? { ...item, text: event.target.value } : item,
+                    ),
+                  )
+                }
+              />
+            </div>
           ))}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">

@@ -16,7 +16,8 @@ vi.mock("@workspace/api-client-react", () => ({
           position: 0,
           subject: "SAT",
           questionType: "multiple_choice",
-          prompt: "Which transition best connects the paragraphs?",
+          prompt:
+            "Which transition best connects the paragraphs? From 1910–1970 there was a 10-15% drop, and -ti … -s stayed hyphenated.",
           choices: [
             { id: "a", label: "A", text: "Similarly" },
             { id: "b", label: "B", text: "However" },
@@ -65,6 +66,25 @@ describe("tutor session quiz editor", () => {
   test("lets a tutor edit stem, choices, correct answer, and explanation on the session copy", () => {
     render(<TutorSessionQuizEditor assignmentId="quiz-1" heading="Session homework questions" />);
 
+    const toggle = screen.getByTestId("tutor-session-add-questions-toggle");
+    expect(toggle.textContent).toMatch(/Session questions \(2 in session\)/);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("tutor-session-question-count").textContent).toBe("2 in session");
+    expect(screen.queryByText(/Which transition best connects the paragraphs/)).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(screen.getByText(/Edit the full stem, choices, and answer/)).toBeTruthy();
+    const stem = screen.getByText(/Which transition best connects the paragraphs/);
+    expect(stem.textContent).toContain("1910–1970");
+    expect(stem.textContent).toContain("a 10-15% drop");
+    expect(stem.textContent).toContain("-ti … -s");
+    expect(stem.textContent).not.toMatch(/1910 \u2212 1970/);
+    expect(stem.textContent).not.toMatch(/a10 \u2212 15%/);
+    expect(stem.textContent).not.toMatch(/\u2212ti/);
+    expect(screen.getByTestId("tutor-session-question-choices-q1").textContent).toMatch(/A\.\s*Similarly/);
+    expect(screen.getByTestId("tutor-session-question-choices-q1").textContent).toMatch(/B\.\s*However/);
+    expect(stem.className).not.toMatch(/line-clamp/);
+
     fireEvent.click(screen.getByTestId("tutor-session-question-edit-q1"));
     fireEvent.change(screen.getByTestId("tutor-session-question-prompt-q1"), {
       target: { value: "Which transition is contrastive?" },
@@ -107,6 +127,7 @@ describe("tutor session quiz editor", () => {
         clientName="Michelle Makarem"
       />,
     );
+    fireEvent.click(screen.getByTestId("tutor-session-add-questions-toggle"));
     const mathCard = screen.getByTestId("tutor-session-question-q-math");
     expect(mathCard.textContent).toMatch(/x \+ 45 = 48/);
     expect(mathCard.textContent).toMatch(/x = 3/);
@@ -121,6 +142,7 @@ describe("tutor session quiz editor", () => {
         clientName="Taito Goto"
       />,
     );
+    fireEvent.click(screen.getByTestId("tutor-session-add-questions-toggle"));
     const taitoCard = screen.getByTestId("tutor-session-question-q-math");
     expect(taitoCard.textContent).toMatch(/x 45 48 \+ =/);
     expect(taitoCard.textContent).not.toMatch(/x \+ 45 = 48/);
