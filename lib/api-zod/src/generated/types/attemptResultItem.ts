@@ -18,6 +18,10 @@ export interface AttemptResultItem {
   correctAnswer: string;
   explanation: string;
   skill: string;
+  /** Exam subject stored on the question, such as IELTS Listening. */
+  subject?: string;
+  /** @nullable */
+  domain?: string | null;
   questionType?: string;
   difficulty?: string;
   timeSpentSeconds?: number;

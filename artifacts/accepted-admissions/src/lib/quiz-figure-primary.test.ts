@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { isStudentUsableServedQuestion } from "../../../api-server/src/lib/sat-bank-diagnostic-quality.ts";
 import { splitQuizRichText } from "./quiz-rich-text.ts";
 import {
   michelleLamasAlignedTableFixtures,
@@ -10,6 +11,7 @@ import {
   figurePrimaryChoices,
   hasCompleteLetterChoiceText,
   hasUsableChoiceText,
+  isAuthoredGridInQuestion,
   isFigurePrimaryQuestion,
   isStudentAnswerableQuizQuestion,
   embeddedQuizTable,
@@ -1227,7 +1229,9 @@ test("IELTS listening plan labels keep the map and the prompt; SAT hide gates st
     assignmentTitle: "Practice",
   };
   assert.equal(isIeltsListeningQuizItem(byWordingOnly), false);
-  assert.equal(shouldHideQuizOcrStem(byWordingOnly), false);
+  assert.equal(looksGarbledQuizText(image), true);
+  assert.equal(looksBrokenMathOcr(image), true);
+  assert.equal(shouldHideQuizOcrStem(byWordingOnly), true);
   assert.equal(shouldHideMismatchedQuizFigures(byWordingOnly), false);
   const listeningWithoutCite = {
     ...listening,
@@ -1301,4 +1305,80 @@ test("IELTS listening plan labels keep the map and the prompt; SAT hide gates st
   assert.equal(isStudentAnswerableQuizQuestion(satFigurePrimary), true);
   assert.equal(isFigurePrimaryQuestion(satFigurePrimary), true);
   assert.equal(shouldHideMismatchedQuizFigures(satFigurePrimary), false);
+});
+
+test("SAT /media/ figures and grid-ins match main; IELTS relative plan image stays visible", () => {
+  const relativeFigure = "![Figure](/media/sat-bank/pack/t6-m1-q14.png)";
+  assert.equal(looksBrokenMathOcr(relativeFigure), true);
+  assert.equal(looksGarbledQuizText(relativeFigure), true);
+  assert.equal(looksBrokenMathOcr(stripQuizMediaForChecks(relativeFigure)), false);
+
+  const letters = [
+    "ninety loaves were sold across the two days",
+    "ninety five loaves were sold across the two days",
+    "eighty loaves were sold across the two days",
+    "one hundred loaves were sold across the two days",
+  ].map((text, index) => ({
+    id: "abcd"[index]!,
+    label: "ABCD"[index]!,
+    text,
+  }));
+  const satMedia = {
+    examFamily: "sat",
+    subject: "SAT Math",
+    section: "math",
+    presentation: "text" as const,
+    questionType: "mcq",
+    prompt:
+      "A bakery sold 40 loaves on Monday and 55 loaves on Tuesday. How many loaves were sold in total?",
+    stimulus: relativeFigure,
+    choices: letters,
+  };
+  assert.equal(shouldHideQuizOcrStem(satMedia), true);
+  assert.equal(shouldHideMismatchedQuizFigures(satMedia), true);
+  assert.equal(isStudentAnswerableQuizQuestion(satMedia), true);
+  assert.equal(
+    isStudentUsableServedQuestion({
+      ...satMedia,
+      correctAnswer: "a",
+    }),
+    false,
+  );
+
+  const satGridIn = {
+    examFamily: "sat",
+    subject: "SAT Math",
+    section: "math",
+    presentation: "text" as const,
+    questionType: "spr",
+    prompt:
+      "A line in the xy-plane has a slope of 2 and passes through the point (1, 5). What is the y-intercept of the line?",
+    stimulus: relativeFigure,
+    choices: [] as Array<{ id: string; label: string; text: string }>,
+  };
+  assert.equal(isAuthoredGridInQuestion(satGridIn), false);
+  assert.equal(isStudentAnswerableQuizQuestion(satGridIn), false);
+  assert.equal(
+    isStudentUsableServedQuestion({
+      ...satGridIn,
+      correctAnswer: "3",
+    }),
+    false,
+  );
+
+  const ieltsPlan = {
+    subject: "IELTS Listening",
+    domain: "IELTS Listening",
+    examFamily: "ielts",
+    section: "listening",
+    presentation: "text" as const,
+    questionType: "mcq",
+    prompt: "Questions 11–15\nLabel the plan below.\nWrite the correct letter, A–H, next to Questions 11–15.",
+    stimulus:
+      "[[audio:/media/ielts-listening/taito-2026-12-04-part2.mp3|Part 2 recording]]\n\n![Plan of the station](/media/ielts-listening/taito-2026-12-04-plan.png)",
+    choices: letters,
+  };
+  assert.equal(shouldHideQuizOcrStem(ieltsPlan), false);
+  assert.equal(shouldHideMismatchedQuizFigures(ieltsPlan), false);
+  assert.equal(isStudentAnswerableQuizQuestion(ieltsPlan), true);
 });

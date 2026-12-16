@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
       subject: "SAT Reading & Writing",
       questionType: "multiple_choice",
       prompt: "Which transition is best?",
-      stimulus: null,
+      stimulus: null as string | null,
       choices: [
         { id: "a", label: "A", text: "However" },
         { id: "b", label: "B", text: "Therefore" },
@@ -42,7 +42,7 @@ const mocks = vi.hoisted(() => ({
       subject: "SAT Reading & Writing",
       questionType: "multiple_choice",
       prompt: "Which word is most precise?",
-      stimulus: null,
+      stimulus: null as string | null,
       choices: [
         { id: "a", label: "A", text: "collected" },
         { id: "b", label: "B", text: "attached" },

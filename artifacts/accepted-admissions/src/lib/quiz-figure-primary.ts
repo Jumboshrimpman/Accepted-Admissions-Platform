@@ -143,8 +143,9 @@ const MISSING_OPERATOR_CHOICE =
 const STEM_CITES_VISUAL =
   /\b(?:in the triangle shown|the triangle shown|the graph shown|the figure shown|the circle shown|in the figure|the graph shows|the line graphed|the line graph|the dot plot|the dat plot|the histogram|note:\s*figures? not drawn|figures? not drawn to scale|the graph models|y-intercept of the (?:graph|line)|the scatterplot|uses data from the (?:graph|table|chart)|from the (?:graph|table|chart)|line of best fit|the graph of the quadratic|vertex of the graph|label the plan|the plan below|label the map|the map below|diagram below|(?:plan|map|diagram) shown)\b/i;
 /**
- * Listening tokens and markdown images are not OCR. Hide/garbled checks see the
- * words only; the student view still renders the original audio player and image.
+ * Listening tokens and markdown images are not OCR. Callers that are IELTS
+ * Listening may strip them before a local check. looksBrokenMathOcr and
+ * looksGarbledQuizText keep the raw text so SAT `![Figure](/media/…)` stays garbled.
  */
 const QUIZ_AUDIO_TOKEN_FOR_CHECKS = /\[\[audio:[^\]]*\]\]/gi;
 const QUIZ_MARKDOWN_IMAGE_FOR_CHECKS = /!\[[^\]]*\]\([^)]*\)/g;
@@ -354,7 +355,7 @@ export function looksIncompleteMathParens(text: string | null | undefined): bool
 }
 
 export function looksBrokenMathOcr(text: string | null | undefined): boolean {
-  const raw = stripQuizMediaForChecks(text);
+  const raw = text ?? "";
   if (!raw.trim()) return false;
   if (looksIncompleteMathParens(raw)) return true;
   if (looksFailedMathLayoutDump(raw)) return true;
@@ -674,10 +675,9 @@ export function stemCitesVisual(text: string | null | undefined): boolean {
 
 export function looksGarbledQuizText(text: string | null | undefined): boolean {
   if (/<!--\s*\/?sat-bank-figures\s*-->/i.test(text ?? "")) return true;
-  const stripped = stripQuizMediaForChecks(text);
-  if (looksExtractionMarkerBleed(stripped)) return true;
-  if (looksOcrFigureArt(stripped)) return true;
-  const value = stripSatBankFigureComments(stripped);
+  if (looksExtractionMarkerBleed(text)) return true;
+  if (looksOcrFigureArt(text)) return true;
+  const value = stripSatBankFigureComments(text);
   if (!value) return false;
   if (looksBrokenMathOcr(value)) return true;
   if (looksCharacterSpacedGarbage(value)) return true;
@@ -1031,7 +1031,12 @@ type QuizExamMeta = {
   assignmentTitle?: string | null;
 };
 
-/** Hide mangled OCR when a crop is on screen — never stack both. */
+/**
+ * Hide mangled OCR when a crop is on screen — never stack both.
+ * IELTS Listening keeps the stem. Every other exam is checked on the raw text,
+ * so a SAT `![Figure](/media/…)` still counts as garbled. Media tokens are not
+ * stripped inside looksBrokenMathOcr or looksGarbledQuizText.
+ */
 export function shouldHideQuizOcrStem(
   question: Pick<AssignmentQuestion, "presentation" | "prompt" | "stimulus" | "choices" | "questionType"> & {
     figurePrimary?: boolean | null;
@@ -1041,13 +1046,11 @@ export function shouldHideQuizOcrStem(
 ): boolean {
   if (question.curated === true) return false;
   if (isIeltsListeningQuizItem(question)) return false;
-  const prompt = stripQuizMediaForChecks(question.prompt);
-  const stimulus = stripQuizMediaForChecks(question.stimulus);
   const broken =
-    looksBrokenMathOcr(prompt) ||
-    looksCorruptStemOcr(prompt) ||
-    looksGarbledQuizText(prompt) ||
-    looksGarbledQuizText(stimulus);
+    looksBrokenMathOcr(question.prompt) ||
+    looksCorruptStemOcr(question.prompt) ||
+    looksGarbledQuizText(question.prompt) ||
+    looksGarbledQuizText(question.stimulus);
   if (!broken) return false;
   return hasQuizFigure(question) || isFigurePrimaryQuestion(question);
 }
@@ -1074,16 +1077,14 @@ export function shouldHideMismatchedQuizFigures(
   if (question.curated === true) return false;
   if (isIeltsListeningQuizItem(question)) return false;
   if (!hasQuizFigure(question)) return false;
-  const prompt = stripQuizMediaForChecks(question.prompt);
-  const stimulus = stripQuizMediaForChecks(question.stimulus);
-  const stem = `${prompt}\n${stimulus}`;
+  const stem = `${question.prompt ?? ""}\n${(question.stimulus ?? "").replace(/!\[[^\]]*\]\([^)]+\)/g, " ")}`;
   const broken =
     looksCorruptStemOcr(stem) ||
-    looksBrokenMathOcr(prompt) ||
-    looksGarbledQuizText(prompt);
+    looksBrokenMathOcr(question.prompt) ||
+    looksGarbledQuizText(question.prompt);
   if (broken) return false;
   if (stemCitesVisual(stem)) return false;
-  if (isExplicitFigurePrimaryQuestion(question) && !stripSatBankFigureComments(prompt)) {
+  if (isExplicitFigurePrimaryQuestion(question) && !stripSatBankFigureComments(question.prompt)) {
     return false;
   }
   return true;
