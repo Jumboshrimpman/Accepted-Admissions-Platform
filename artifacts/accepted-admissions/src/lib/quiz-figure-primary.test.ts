@@ -30,10 +30,12 @@ import {
   looksCharacterSpacedGarbage,
   looksExplodedOcrTable,
   looksModuleBoilerplateChoice,
+  isIeltsListeningQuizItem,
   shouldHideMismatchedQuizFigures,
   shouldHideQuizOcrStem,
   shouldShowQuizChoices,
   stemCitesVisual,
+  stripQuizMediaForChecks,
   looksExtractionMarkerBleed,
   looksSmashedAlgebraChoice,
   looksSmashedPiChoice,
@@ -1179,4 +1181,124 @@ test("embeddedQuizTable keeps the real header on every Michelle × Sophia Lamas 
     assert.deepEqual(variant?.headers, item.headers, `${item.sourceKey} blank-line/tab variant header`);
     assert.deepEqual(variant?.rows, item.rows, `${item.sourceKey} blank-line/tab variant rows`);
   }
+});
+
+test("IELTS listening plan labels keep the map and the prompt; SAT hide gates stay", () => {
+  const audio = "[[audio:/media/ielts-listening/taito-2026-12-04-part2.mp3|Part 2 recording]]";
+  const image =
+    "![Plan of Sedgemoor Pumping Station with locations marked A to H](/media/ielts-listening/taito-2026-12-04-plan.png)";
+  const prompt =
+    "Questions 11–15\nLabel the plan below.\nWrite the correct letter, A–H, next to Questions 11–15.";
+  const stimulus = `${audio}\n\n${image}\n\n11  Ticket desk\n12  Children’s activity room\n13  Gift shop\n14  Lift\n15  Stairs to viewing gallery`;
+  const listening = {
+    subject: "IELTS Listening",
+    domain: "IELTS Listening",
+    examFamily: "ielts",
+    section: "listening",
+    skill: "Plan labelling",
+    presentation: "text" as const,
+    questionType: "mcq",
+    prompt,
+    stimulus,
+    choices: ["A", "B", "C", "D", "E", "F", "G", "H"].map((label) => ({
+      id: label.toLowerCase(),
+      label,
+      text: `Location ${label}`,
+    })),
+  };
+  assert.equal(isIeltsListeningQuizItem(listening), true);
+  assert.equal(stemCitesVisual("Label the plan below."), true);
+  assert.equal(stemCitesVisual("the plan below"), true);
+  assert.equal(stemCitesVisual("the map below"), true);
+  assert.equal(stemCitesVisual("label the map"), true);
+  assert.equal(stemCitesVisual("diagram below"), true);
+  assert.equal(stemCitesVisual("the plan shown"), true);
+  assert.equal(looksBrokenMathOcr(stripQuizMediaForChecks(stimulus)), false);
+  assert.equal(looksGarbledQuizText(stripQuizMediaForChecks(stimulus)), false);
+  assert.equal(shouldHideQuizOcrStem(listening), false);
+  assert.equal(shouldHideMismatchedQuizFigures(listening), false);
+  const byWordingOnly = {
+    ...listening,
+    subject: "English",
+    domain: null,
+    examFamily: null,
+    section: null,
+    skill: "Plan labelling",
+    assignmentTitle: "Practice",
+  };
+  assert.equal(isIeltsListeningQuizItem(byWordingOnly), false);
+  assert.equal(shouldHideQuizOcrStem(byWordingOnly), false);
+  assert.equal(shouldHideMismatchedQuizFigures(byWordingOnly), false);
+  const listeningWithoutCite = {
+    ...listening,
+    prompt: "What is the main reason the centre changed its opening time?",
+  };
+  assert.equal(shouldHideQuizOcrStem(listeningWithoutCite), false);
+  assert.equal(shouldHideMismatchedQuizFigures(listeningWithoutCite), false);
+  const rendered = splitQuizRichText(`${prompt}\n${stimulus}`);
+  assert.equal(rendered.some((part) => part.type === "image"), true);
+  assert.equal(rendered.some((part) => part.type === "audio"), true);
+  assert.equal(
+    rendered.some((part) => part.type === "text" && part.value.includes("Label the plan below")),
+    true,
+  );
+
+  const satGarbled = {
+    examFamily: "sat",
+    subject: "SAT Math",
+    section: "math",
+    presentation: "text" as const,
+    prompt: "A right triangle has sides of length 2 2 , 6 2 , and 80 units. What is the area?",
+    stimulus:
+      "![Question figure region page 38](https://app.acceptedadmissions.org/media/sat-bank/pack/p38-q22-right.png)",
+    choices: [
+      { id: "a", label: "A", text: "8 2 + 80" },
+      { id: "b", label: "B", text: "12" },
+      { id: "c", label: "C", text: "24/80" },
+      { id: "d", label: "D", text: "24" },
+    ],
+    questionType: "mcq",
+  };
+  assert.equal(isIeltsListeningQuizItem(satGarbled), false);
+  assert.equal(shouldHideQuizOcrStem(satGarbled), true);
+  assert.equal(isStudentAnswerableQuizQuestion(satGarbled), false);
+
+  const satMismatch = {
+    examFamily: "sat",
+    subject: "SAT Math",
+    section: "math",
+    presentation: "text" as const,
+    prompt:
+      "The lengths of two sides of a triangle are 4 centimeters and 6 centimeters. If the perimeter is 18 centimeters, what is the third side?",
+    stimulus:
+      "![Diagram from page 34](https://app.acceptedadmissions.org/media/sat-bank/pack/p34-draw2.png)",
+    choices: [
+      { id: "a", label: "A", text: "2" },
+      { id: "b", label: "B", text: "8" },
+      { id: "c", label: "C", text: "10" },
+      { id: "d", label: "D", text: "24" },
+    ],
+    questionType: "mcq",
+  };
+  assert.equal(shouldHideMismatchedQuizFigures(satMismatch), true);
+  assert.equal(isStudentAnswerableQuizQuestion(satMismatch), true);
+
+  const satFigurePrimary = {
+    examFamily: "sat",
+    subject: "SAT Math",
+    section: "math",
+    presentation: "figure_primary" as const,
+    prompt:
+      "For the linear function f, the table shows three values of x and their corresponding values of f(x). Which equation defines f(x)?",
+    stimulus: "![Question region including choices A–D](/media/sat-bank/pack/q-question.png)",
+    choices: ["f(x)=3x+29", "f(x)=29x+32", "f(x)=35x+29", "f(x)=32x+35"].map((text, index) => ({
+      id: "abcd"[index]!,
+      label: "ABCD"[index]!,
+      text,
+    })),
+    questionType: "mcq",
+  };
+  assert.equal(isStudentAnswerableQuizQuestion(satFigurePrimary), true);
+  assert.equal(isFigurePrimaryQuestion(satFigurePrimary), true);
+  assert.equal(shouldHideMismatchedQuizFigures(satFigurePrimary), false);
 });

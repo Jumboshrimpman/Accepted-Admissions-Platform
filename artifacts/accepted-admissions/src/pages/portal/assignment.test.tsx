@@ -601,6 +601,42 @@ describe("student attempt UI", () => {
     expect(screen.getByTestId("quiz-stimulus-panel").className).toMatch(/overflow-visible/);
   });
 
+  test("IELTS listening plan questions show the map and the prompt", () => {
+    mocks.title = "IELTS Listening — 4 Dec";
+    mocks.questions[0] = {
+      ...mocks.questions[0]!,
+      subject: "IELTS Listening",
+      skill: "Plan labelling",
+      questionType: "mcq",
+      presentation: "text",
+      predictionFirst: false,
+      prompt: "Questions 11–15\nLabel the plan below.\nWrite the correct letter, A–H, next to Questions 11–15.",
+      stimulus: [
+        "[[audio:/media/ielts-listening/taito-2026-12-04-part2.mp3|Part 2 recording]]",
+        "",
+        "![Plan of Sedgemoor Pumping Station with locations marked A to H](/media/ielts-listening/taito-2026-12-04-plan.png)",
+        "",
+        "11  Ticket desk",
+        "12  Children’s activity room",
+      ].join("\n"),
+      choices: ["A", "B", "C", "D"].map((label) => ({
+        id: label.toLowerCase(),
+        label,
+        text: `Location ${label}`,
+      })),
+    };
+    keepOnlyFirstQuestion();
+    render(<PortalAssignment />);
+    expect(screen.getByText(/Label the plan below/)).toBeTruthy();
+    expect(screen.getByText(/Ticket desk/)).toBeTruthy();
+    const map = screen.getByRole("img", { name: /Plan of Sedgemoor Pumping Station/ });
+    expect(map.getAttribute("src")).toBe("/media/ielts-listening/taito-2026-12-04-plan.png");
+    expect(screen.getByTestId("quiz-figure-sticky")).toBeTruthy();
+    expect(screen.getByTestId("listening-audio")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Enlarge figure/i }));
+    expect(screen.getByTestId("quiz-figure-zoom-dialog")).toBeTruthy();
+  });
+
   test("stimulus panel allows wide tables to scroll instead of clipping", () => {
     mocks.questions[0]!.stimulus =
       "Species\tTreated\tUntreated\tMass treated (g)\tMass untreated (g)\nCorn\tyes\tno\t15.1\t10.2\nMarigold\tyes\tno\t12.0\t8.5\nBroccoli\tyes\tno\t9.0\t7.5";

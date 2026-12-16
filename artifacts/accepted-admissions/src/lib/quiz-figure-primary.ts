@@ -141,11 +141,49 @@ const SMASHED_TRAILING_X_EQ = /=\s*\d+\s+x(?:\s+x|\s*Which|[A-Z]|\s*$)/m;
 const MISSING_OPERATOR_CHOICE =
   /^(?:[A-Za-z]\s+\d+|\d+\s+[A-Za-z])(?:\s*[+\-]\s*(?:\d+|[A-Za-z]))*\s*[=≤≥<>]|[=≤≥<>]\s*\d+\s+[A-Za-z]\s*$/;
 const STEM_CITES_VISUAL =
-  /\b(?:in the triangle shown|the triangle shown|the graph shown|the figure shown|the circle shown|in the figure|the graph shows|the line graphed|the line graph|the dot plot|the dat plot|the histogram|note:\s*figures? not drawn|figures? not drawn to scale|the graph models|y-intercept of the (?:graph|line)|the scatterplot|uses data from the (?:graph|table|chart)|from the (?:graph|table|chart)|line of best fit|the graph of the quadratic|vertex of the graph)\b/i;
+  /\b(?:in the triangle shown|the triangle shown|the graph shown|the figure shown|the circle shown|in the figure|the graph shows|the line graphed|the line graph|the dot plot|the dat plot|the histogram|note:\s*figures? not drawn|figures? not drawn to scale|the graph models|y-intercept of the (?:graph|line)|the scatterplot|uses data from the (?:graph|table|chart)|from the (?:graph|table|chart)|line of best fit|the graph of the quadratic|vertex of the graph|label the plan|the plan below|label the map|the map below|diagram below|(?:plan|map|diagram) shown)\b/i;
+/**
+ * Listening tokens and markdown images are not OCR. Hide/garbled checks see the
+ * words only; the student view still renders the original audio player and image.
+ */
+const QUIZ_AUDIO_TOKEN_FOR_CHECKS = /\[\[audio:[^\]]*\]\]/gi;
+const QUIZ_MARKDOWN_IMAGE_FOR_CHECKS = /!\[[^\]]*\]\([^)]*\)/g;
 const LABELED_GEOMETRY = /\btriangles?\s+[A-Z]{3}\b/i;
 const MODULE_BOILERPLATE =
   /^(?:DIRECTIONS|STOP)\b|\bGO ON TO THE NEXT(?:\s+PAGE)?\b|\bTHIS IS THE END OF\b|\bIf you finish before time is called\b|\bUnauthorized copying or reuse\b|\bModule\s+[12](?:\s+(?:Reading|Writing|Math))?\b/;
 const CONTINGENCY_WORD = /\b(?:yes|no|total|male|female|men|women|agree|disagree)\b/i;
+
+/** Drop `[[audio:...]]` and `![...](...)` before OCR and figure-mismatch checks. */
+export function stripQuizMediaForChecks(text: string | null | undefined): string {
+  return (text ?? "")
+    .replace(new RegExp(QUIZ_AUDIO_TOKEN_FOR_CHECKS.source, "gi"), " ")
+    .replace(new RegExp(QUIZ_MARKDOWN_IMAGE_FOR_CHECKS.source, "g"), " ");
+}
+
+/**
+ * IELTS Listening, from the exam family / section / subject / domain the quiz
+ * already stores. SAT and PSAT never match. Listening items keep their map and
+ * their prompts even when a media token would look like broken math OCR.
+ */
+export function isIeltsListeningQuizItem(question: {
+  subject?: string | null;
+  domain?: string | null;
+  section?: string | null;
+  examFamily?: string | null;
+  skill?: string | null;
+  assignmentTitle?: string | null;
+}): boolean {
+  const family = (question.examFamily ?? "").trim().toLowerCase();
+  if (family === "sat" || family === "psat") return false;
+  const section = (question.section ?? "").trim().toLowerCase();
+  if (family === "ielts" && section.includes("listening")) return true;
+  const haystack = [question.subject, question.domain, question.section, question.skill, question.assignmentTitle]
+    .filter((part) => part && part.trim())
+    .join(" ")
+    .toLowerCase();
+  if (/\b(?:sat|psat)\b/.test(haystack) && !/\bielts\b/.test(haystack)) return false;
+  return /\bielts\b/.test(haystack) && /\blistening\b/.test(haystack);
+}
 
 export function stripSatBankFigureComments(text: string | null | undefined): string {
   return (text ?? "")
@@ -316,7 +354,7 @@ export function looksIncompleteMathParens(text: string | null | undefined): bool
 }
 
 export function looksBrokenMathOcr(text: string | null | undefined): boolean {
-  const raw = text ?? "";
+  const raw = stripQuizMediaForChecks(text);
   if (!raw.trim()) return false;
   if (looksIncompleteMathParens(raw)) return true;
   if (looksFailedMathLayoutDump(raw)) return true;
@@ -636,9 +674,10 @@ export function stemCitesVisual(text: string | null | undefined): boolean {
 
 export function looksGarbledQuizText(text: string | null | undefined): boolean {
   if (/<!--\s*\/?sat-bank-figures\s*-->/i.test(text ?? "")) return true;
-  if (looksExtractionMarkerBleed(text)) return true;
-  if (looksOcrFigureArt(text)) return true;
-  const value = stripSatBankFigureComments(text);
+  const stripped = stripQuizMediaForChecks(text);
+  if (looksExtractionMarkerBleed(stripped)) return true;
+  if (looksOcrFigureArt(stripped)) return true;
+  const value = stripSatBankFigureComments(stripped);
   if (!value) return false;
   if (looksBrokenMathOcr(value)) return true;
   if (looksCharacterSpacedGarbage(value)) return true;
@@ -983,20 +1022,32 @@ export function hasUsableQuizTableData(text: string | null | undefined): boolean
   return hasInlineNamedTableValues(text);
 }
 
+type QuizExamMeta = {
+  subject?: string | null;
+  domain?: string | null;
+  section?: string | null;
+  examFamily?: string | null;
+  skill?: string | null;
+  assignmentTitle?: string | null;
+};
+
 /** Hide mangled OCR when a crop is on screen — never stack both. */
 export function shouldHideQuizOcrStem(
   question: Pick<AssignmentQuestion, "presentation" | "prompt" | "stimulus" | "choices" | "questionType"> & {
     figurePrimary?: boolean | null;
     figurePrimarySrc?: string | null;
     curated?: boolean | null;
-  },
+  } & QuizExamMeta,
 ): boolean {
   if (question.curated === true) return false;
+  if (isIeltsListeningQuizItem(question)) return false;
+  const prompt = stripQuizMediaForChecks(question.prompt);
+  const stimulus = stripQuizMediaForChecks(question.stimulus);
   const broken =
-    looksBrokenMathOcr(question.prompt) ||
-    looksCorruptStemOcr(question.prompt) ||
-    looksGarbledQuizText(question.prompt) ||
-    looksGarbledQuizText(question.stimulus);
+    looksBrokenMathOcr(prompt) ||
+    looksCorruptStemOcr(prompt) ||
+    looksGarbledQuizText(prompt) ||
+    looksGarbledQuizText(stimulus);
   if (!broken) return false;
   return hasQuizFigure(question) || isFigurePrimaryQuestion(question);
 }
@@ -1018,18 +1069,21 @@ export function shouldHideMismatchedQuizFigures(
     figurePrimary?: boolean | null;
     figurePrimarySrc?: string | null;
     curated?: boolean | null;
-  },
+  } & QuizExamMeta,
 ): boolean {
   if (question.curated === true) return false;
+  if (isIeltsListeningQuizItem(question)) return false;
   if (!hasQuizFigure(question)) return false;
-  const stem = `${question.prompt ?? ""}\n${(question.stimulus ?? "").replace(/!\[[^\]]*\]\([^)]+\)/g, " ")}`;
+  const prompt = stripQuizMediaForChecks(question.prompt);
+  const stimulus = stripQuizMediaForChecks(question.stimulus);
+  const stem = `${prompt}\n${stimulus}`;
   const broken =
     looksCorruptStemOcr(stem) ||
-    looksBrokenMathOcr(question.prompt) ||
-    looksGarbledQuizText(question.prompt);
+    looksBrokenMathOcr(prompt) ||
+    looksGarbledQuizText(prompt);
   if (broken) return false;
   if (stemCitesVisual(stem)) return false;
-  if (isExplicitFigurePrimaryQuestion(question) && !stripSatBankFigureComments(question.prompt)) {
+  if (isExplicitFigurePrimaryQuestion(question) && !stripSatBankFigureComments(prompt)) {
     return false;
   }
   return true;
