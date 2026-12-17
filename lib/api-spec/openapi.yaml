@@ -3844,6 +3844,10 @@ components:
         correctAnswer: { type: string }
         explanation: { type: string }
         skill: { type: string }
+        subject:
+          type: string
+          description: Exam subject stored on the question, such as IELTS Listening.
+        domain: { type: ["string", "null"] }
         questionType: { type: string }
         difficulty: { type: string }
         timeSpentSeconds: { type: number }

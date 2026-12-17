@@ -36,6 +36,11 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Sheet,
   SheetContent,
   SheetHeader,
@@ -106,6 +111,7 @@ import {
   isFigurePrimaryQuestion,
   isStudentAnswerableQuizQuestion,
   isStudentReadableChoiceText,
+  isIeltsListeningQuizItem,
   shouldHideMismatchedQuizFigures,
   shouldHideQuizOcrStem,
   isAuthoredGridInQuestion,
@@ -149,6 +155,79 @@ function ListeningAudioPlayer({
   );
 }
 
+const QUIZ_FIGURE_CLASS =
+  "my-3 h-auto max-h-[min(44rem,85vh)] w-auto max-w-full object-contain rounded-md bg-white";
+
+function QuizZoomImage({
+  src,
+  alt,
+  className,
+  sticky = false,
+}: {
+  src: string;
+  alt: string;
+  className?: string;
+  sticky?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className={`${sticky ? "sticky top-2 z-20 bg-background " : ""}block max-w-full cursor-zoom-in p-0 text-left`}
+        onClick={() => setOpen(true)}
+        aria-label={`Enlarge figure: ${alt}`}
+        data-testid={sticky ? "quiz-figure-sticky" : "quiz-figure-zoom"}
+      >
+        <img src={src} alt={alt} className={className ?? QUIZ_FIGURE_CLASS} />
+      </button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent
+          className="max-h-[92vh] max-w-[min(96vw,72rem)] overflow-auto p-3 sm:p-4"
+          data-testid="quiz-figure-zoom-dialog"
+        >
+          <DialogTitle className="sr-only">{alt}</DialogTitle>
+          <img src={src} alt={alt} className="mx-auto h-auto max-h-[85vh] w-full object-contain bg-white" />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function firstQuizFigure(text: string | null | undefined): { src: string; alt: string } | null {
+  const image = splitQuizRichText(text).find((part) => part.type === "image");
+  return image && image.type === "image" ? { src: image.src, alt: image.alt } : null;
+}
+
+/** "Part 2 recording" → "part-2". Listening sections are keyed by this, not by the audio URL alone. */
+function listeningSectionKey(label: string | null | undefined): string | null {
+  const match = /\bpart\s*(\d+)\b/i.exec(label ?? "");
+  return match ? `part-${match[1]}` : null;
+}
+
+/**
+ * Map for a Part 2 question that has no figure of its own. Derived from the
+ * current assignment's questions in that same section, so a different quiz
+ * cannot keep the previous map.
+ */
+function carriedPart2Figure(
+  questions: readonly AssignmentQuestion[],
+  question: AssignmentQuestion,
+): { src: string; alt: string } | null {
+  const audio = quizAudioFromText(question.stimulus) ?? quizAudioFromText(question.prompt);
+  const section = listeningSectionKey(audio?.label);
+  if (!audio || section !== "part-2") return null;
+  if (firstQuizFigure(question.stimulus) ?? firstQuizFigure(question.prompt)) return null;
+  for (const item of questions) {
+    if (item.id === question.id) continue;
+    const itemAudio = quizAudioFromText(item.stimulus) ?? quizAudioFromText(item.prompt);
+    if (listeningSectionKey(itemAudio?.label) !== section) continue;
+    const figure = firstQuizFigure(item.stimulus) ?? firstQuizFigure(item.prompt);
+    if (figure) return figure;
+  }
+  return null;
+}
+
 function QuizRichText({
   text,
   className,
@@ -157,6 +236,8 @@ function QuizRichText({
   hideImages,
   hideAudio,
   formatMath = false,
+  pinFigures = false,
+  zoomFigures = false,
 }: {
   text: string | null | undefined;
   className?: string;
@@ -165,13 +246,17 @@ function QuizRichText({
   hideImages?: boolean;
   hideAudio?: boolean;
   formatMath?: boolean;
+  /** Keep a listening map on screen while the student scrolls to the questions. */
+  pinFigures?: boolean;
+  /** Click-to-zoom is only for IELTS Listening figures. SAT images stay plain. */
+  zoomFigures?: boolean;
 }) {
   if (!text) return null;
   const parts = splitQuizRichText(formatStudentStemText(text), { hideGarbledText, hideImages, hideAudio });
   if (parts.length === 0) return null;
   return (
     <div
-      className={`min-w-0 max-w-full overflow-x-auto overflow-y-visible ${className ?? ""}`}
+      className={`min-w-0 max-w-full ${pinFigures ? "overflow-visible" : "overflow-x-auto overflow-y-visible"} ${className ?? ""}`}
       data-testid="quiz-rich-text"
     >
       {parts.map((part, index) =>
@@ -181,12 +266,22 @@ function QuizRichText({
             <audio controls preload="none" src={part.src} className="mt-2 w-full" />
           </div>
         ) : part.type === "image" ? (
-          <img
-            key={`${part.src}-${index}`}
-            src={part.src}
-            alt={part.alt}
-            className={imageClassName ?? "my-3 h-auto max-h-[min(44rem,85vh)] w-auto max-w-full object-contain rounded-md bg-white"}
-          />
+          zoomFigures ? (
+            <QuizZoomImage
+              key={`${part.src}-${index}`}
+              src={part.src}
+              alt={part.alt}
+              sticky={pinFigures}
+              className={imageClassName ?? QUIZ_FIGURE_CLASS}
+            />
+          ) : (
+            <img
+              key={`${part.src}-${index}`}
+              src={part.src}
+              alt={part.alt}
+              className={imageClassName ?? QUIZ_FIGURE_CLASS}
+            />
+          )
         ) : part.type === "table" ? (
           <div key={`table-${index}`} className="my-3 max-w-full overflow-x-auto" data-testid="quiz-data-table">
             <table className="min-w-[12rem] border-collapse text-sm">
@@ -426,6 +521,14 @@ function ResultView({ result }: { result: AttemptResult }) {
                                 choices: item.choices,
                                 questionType: item.questionType ?? "multiple_choice",
                                 curated: item.curated,
+                                subject: item.subject,
+                                domain: item.domain,
+                                skill: item.skill,
+                              })}
+                              zoomFigures={isIeltsListeningQuizItem({
+                                subject: item.subject,
+                                domain: item.domain,
+                                skill: item.skill,
                               })}
                               formatMath={formatMath}
                             />
@@ -1655,6 +1758,11 @@ export default function PortalAssignment() {
   const response = localResponses[question.id] ?? {};
   const showPrediction = studentSeesPredictionStep(question.predictionFirst);
   const listeningAudio = quizAudioFromText(question.stimulus) ?? quizAudioFromText(question.prompt);
+  const part2Listening = listeningSectionKey(listeningAudio?.label) === "part-2";
+  const carriedPart2Map = carriedPart2Figure(questions, question);
+  const listeningItem = isIeltsListeningQuizItem(question);
+  const hideQuestionStem = shouldHideQuizOcrStem(question);
+  const hideQuestionFigures = shouldHideMismatchedQuizFigures(question);
   const recordedHere = Boolean(response.finalAnswer?.trim());
   const revealedHere = isQuestionFeedbackRevealed(response);
 
@@ -1699,24 +1807,36 @@ export default function PortalAssignment() {
               <ListeningAudioPlayer key={listeningAudio.src} src={listeningAudio.src} label={listeningAudio.label} tone="ink" />
             </div>
           ) : null}
+          {carriedPart2Map ? (
+            <QuizZoomImage
+              src={carriedPart2Map.src}
+              alt={carriedPart2Map.alt}
+              sticky
+              className="h-auto max-h-[min(28rem,70vh)] w-auto max-w-full rounded-md bg-white"
+            />
+          ) : null}
           {question.stimulus ? (
             <QuizRichText
               text={question.stimulus}
               hideAudio
               className="mt-5 text-white/90"
               imageClassName="my-3 h-auto max-h-[min(28rem,70vh)] w-auto max-w-full rounded-md bg-white"
-              hideGarbledText={shouldHideQuizOcrStem(question)}
-              hideImages={shouldHideMismatchedQuizFigures(question)}
+              hideGarbledText={hideQuestionStem}
+              hideImages={hideQuestionFigures}
               formatMath={formatMath}
+              pinFigures={part2Listening}
+              zoomFigures={listeningItem}
             />
           ) : null}
-          {shouldHideQuizOcrStem(question) || (isFigurePrimaryQuestion(question) && !question.prompt) ? null : (
+          {hideQuestionStem || (isFigurePrimaryQuestion(question) && !question.prompt) ? null : (
             <QuizRichText
               text={question.prompt}
               hideAudio
               className="mt-5 text-xl font-medium leading-relaxed"
-              hideGarbledText={shouldHideQuizOcrStem(question)}
+              hideGarbledText={hideQuestionStem}
               formatMath={formatMath}
+              pinFigures={part2Listening}
+              zoomFigures={listeningItem}
             />
           )}
           <div className="mt-6">
@@ -2040,27 +2160,34 @@ export default function PortalAssignment() {
         {listeningAudio ? (
           <ListeningAudioPlayer key={listeningAudio.src} src={listeningAudio.src} label={listeningAudio.label} />
         ) : null}
+        {carriedPart2Map ? (
+          <QuizZoomImage src={carriedPart2Map.src} alt={carriedPart2Map.alt} sticky />
+        ) : null}
         <div className="min-w-0 space-y-6 overflow-visible" data-testid="quiz-stimulus-panel">
           {question.stimulus && (
             <Card className="overflow-visible border-0 bg-muted/30 shadow-none">
-              <CardContent className="min-w-0 overflow-x-auto overflow-y-visible p-6">
+              <CardContent className={`min-w-0 p-6 ${part2Listening ? "overflow-visible" : "overflow-x-auto overflow-y-visible"}`}>
                 <QuizRichText
                   text={question.stimulus}
                   hideAudio
-                  hideGarbledText={shouldHideQuizOcrStem(question)}
-                  hideImages={shouldHideMismatchedQuizFigures(question)}
+                  hideGarbledText={hideQuestionStem}
+                  hideImages={hideQuestionFigures}
                   formatMath={formatMath}
+                  pinFigures={part2Listening}
+                  zoomFigures={listeningItem}
                 />
               </CardContent>
             </Card>
           )}
-          {shouldHideQuizOcrStem(question) || (isFigurePrimaryQuestion(question) && !question.prompt) ? null : (
+          {hideQuestionStem || (isFigurePrimaryQuestion(question) && !question.prompt) ? null : (
             <QuizRichText
               text={question.prompt}
               hideAudio
               className="text-lg font-medium leading-relaxed"
-              hideGarbledText={shouldHideQuizOcrStem(question)}
+              hideGarbledText={hideQuestionStem}
               formatMath={formatMath}
+              pinFigures={part2Listening}
+              zoomFigures={listeningItem}
             />
           )}
         </div>

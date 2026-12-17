@@ -24,7 +24,7 @@ const mocks = vi.hoisted(() => ({
       subject: "SAT Reading & Writing",
       questionType: "multiple_choice",
       prompt: "Which transition is best?",
-      stimulus: null,
+      stimulus: null as string | null,
       choices: [
         { id: "a", label: "A", text: "However" },
         { id: "b", label: "B", text: "Therefore" },
@@ -42,7 +42,7 @@ const mocks = vi.hoisted(() => ({
       subject: "SAT Reading & Writing",
       questionType: "multiple_choice",
       prompt: "Which word is most precise?",
-      stimulus: null,
+      stimulus: null as string | null,
       choices: [
         { id: "a", label: "A", text: "collected" },
         { id: "b", label: "B", text: "attached" },
@@ -599,6 +599,135 @@ describe("student attempt UI", () => {
     const stem = screen.getByTestId("figure-primary-question");
     expect(stem.className).not.toMatch(/md:grid-cols-2/);
     expect(screen.getByTestId("quiz-stimulus-panel").className).toMatch(/overflow-visible/);
+  });
+
+  test("IELTS listening plan questions show the map and the prompt", () => {
+    mocks.title = "IELTS Listening — 4 Dec";
+    mocks.questions[0] = {
+      ...mocks.questions[0]!,
+      subject: "IELTS Listening",
+      skill: "Plan labelling",
+      questionType: "mcq",
+      presentation: "text",
+      predictionFirst: false,
+      prompt: "Questions 11–15\nLabel the plan below.\nWrite the correct letter, A–H, next to Questions 11–15.",
+      stimulus: [
+        "[[audio:/media/ielts-listening/taito-2026-12-04-part2.mp3|Part 2 recording]]",
+        "",
+        "![Plan of Sedgemoor Pumping Station with locations marked A to H](/media/ielts-listening/taito-2026-12-04-plan.png)",
+        "",
+        "11  Ticket desk",
+        "12  Children’s activity room",
+      ].join("\n"),
+      choices: ["A", "B", "C", "D"].map((label) => ({
+        id: label.toLowerCase(),
+        label,
+        text: `Location ${label}`,
+      })),
+    };
+    keepOnlyFirstQuestion();
+    render(<PortalAssignment />);
+    expect(screen.getByText(/Label the plan below/)).toBeTruthy();
+    expect(screen.getByText(/Ticket desk/)).toBeTruthy();
+    const map = screen.getByRole("img", { name: /Plan of Sedgemoor Pumping Station/ });
+    expect(map.getAttribute("src")).toBe("/media/ielts-listening/taito-2026-12-04-plan.png");
+    expect(screen.getByTestId("quiz-figure-sticky")).toBeTruthy();
+    expect(screen.getByTestId("listening-audio")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Enlarge figure/i }));
+    expect(screen.getByTestId("quiz-figure-zoom-dialog")).toBeTruthy();
+  });
+
+  test("IELTS listening short-response plan items show a typed answer box", () => {
+    mocks.title = "IELTS Listening — 4 Dec";
+    mocks.questions = [
+      {
+        id: "q-plan",
+        position: 0,
+        subject: "IELTS Listening",
+        skill: "Plan labelling",
+        questionType: "spr",
+        presentation: "text",
+        predictionFirst: false,
+        difficulty: "medium" as const,
+        prompt: "Questions 11–15\nLabel the plan below.\nWrite the correct letter, A–H, next to Questions 11–15.",
+        stimulus: [
+          "[[audio:/media/ielts-listening/taito-2026-12-04-part2.mp3|Part 2 recording]]",
+          "",
+          "![Plan of Sedgemoor Pumping Station with locations marked A to H](/media/ielts-listening/taito-2026-12-04-plan.png)",
+          "",
+          "11  Ticket desk",
+        ].join("\n"),
+        choices: [],
+      },
+    ];
+    render(<PortalAssignment />);
+    expect(screen.getByText(/Label the plan below/)).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Plan of Sedgemoor Pumping Station/ })).toBeTruthy();
+    const input = screen.getByPlaceholderText("Type your answer");
+    expect(screen.getByTestId("grid-in-answer")).toBeTruthy();
+    expect(screen.queryByTestId("answer-choices")).toBeNull();
+    fireEvent.change(input, { target: { value: "B" } });
+    expect(saveMutate).toHaveBeenCalled();
+    expect((input as HTMLInputElement).value).toBe("B");
+  });
+
+  test("IELTS listening review shows the typed letter answer", () => {
+    mocks.attempt.status = "submitted";
+    mocks.result = {
+      attemptId: "attempt-1",
+      assignmentId: "asg-1",
+      assignmentTitle: "Practice quiz",
+      studentUserId: "stu",
+      studentName: "Taito",
+      sessionId: null,
+      sessionDateTime: null,
+      status: "submitted",
+      score: 100,
+      correctCount: 1,
+      totalCount: 1,
+      activeSeconds: 30,
+      pausedSeconds: 0,
+      breakdown: [],
+      items: [
+        {
+          questionId: "q-plan",
+          correct: true,
+          finalAnswer: "B",
+          correctAnswer: "B",
+          explanation: "Tickets are sold in the old coal store.",
+          skill: "Plan labelling",
+          subject: "IELTS Listening",
+          domain: "IELTS Listening",
+          questionType: "spr",
+          presentation: "text",
+          flagged: false,
+          prompt: "Questions 11–15\nLabel the plan below.\nWrite the correct letter, A–H, next to Questions 11–15.",
+          stimulus:
+            "![Plan of Sedgemoor Pumping Station with locations marked A to H](/media/ielts-listening/taito-2026-12-04-plan.png)",
+          choices: [],
+        },
+      ],
+      analysis: {
+        source: "deterministic",
+        label: "Review",
+        provider: null,
+        strengths: [],
+        weaknesses: [],
+        mistakePatterns: [],
+        nextFocus: [],
+        feedback: "Reviewed.",
+      },
+      studentFeedback: "Reviewed.",
+      homeworkKind: "routine",
+      scoreReporting: "none",
+      estimatedSatScore: null,
+    };
+    render(<PortalAssignment />);
+    expect(screen.getByText("Question review")).toBeTruthy();
+    expect(screen.getByText(/Label the plan below/)).toBeTruthy();
+    expect(screen.getByRole("img", { name: /Plan of Sedgemoor Pumping Station/ })).toBeTruthy();
+    expect(screen.getByText("Your answer:").parentElement?.textContent).toMatch(/\bB\b/);
+    expect(screen.getByText("Correct answer:").parentElement?.textContent).toMatch(/\bB\b/);
   });
 
   test("stimulus panel allows wide tables to scroll instead of clipping", () => {

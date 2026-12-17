@@ -8,13 +8,21 @@
 import type { AssignmentQuestion } from './assignmentQuestion';
 import type { AssignmentSummary } from './assignmentSummary';
 
-export type AssignmentDetail = AssignmentSummary & {
+export type AssignmentDetail = AssignmentSummary & ({
   instructions: string;
-  /** @nullable */
+  /**
+     * Small muted note under the instructions. Null hides it.
+     * @nullable
+     */
   instructionsFootnote?: string | null;
-  /** @nullable */
+  /**
+     * Opt-in reference. sat_math shows the SAT math reference sheet. A /media or https URL shows that image. Null hides the button.
+     * @nullable
+     */
   referenceSheet?: string | null;
+  /** When true, the per-question flag is labeled Mark for review. */
   markForReview?: boolean;
+  /** When true, the student can strike out answer choices. */
   eliminateChoices?: boolean;
   questions: AssignmentQuestion[];
-};
+});

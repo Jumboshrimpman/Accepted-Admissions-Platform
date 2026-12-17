@@ -3764,6 +3764,8 @@ export const GetAttemptResultResponse = zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
   "skill": zod.string(),
+  "subject": zod.string().optional(),
+  "domain": zod.string().nullable().optional(),
   "questionType": zod.string().optional(),
   "difficulty": zod.string().optional(),
   "timeSpentSeconds": zod.number().optional(),

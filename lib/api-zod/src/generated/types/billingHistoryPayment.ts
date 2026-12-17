@@ -22,6 +22,9 @@ export interface BillingHistoryPayment {
   /** @nullable */
   amountCents?: number | null;
   status: string;
-  /** Receipt link. Never a live pay link. */
+  /**
+     * Receipt link for a settled invoice. Never a live pay link.
+     * @nullable
+     */
   documentUrl?: string | null;
 }

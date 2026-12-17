@@ -7,8 +7,8 @@
  */
 import type { AdminClientPreviewBooking } from './adminClientPreviewBooking';
 import type { AdminClientPreviewConsultingTutor } from './adminClientPreviewConsultingTutor';
-import type { AdminClientPreviewSatTutor } from './adminClientPreviewSatTutor';
 import type { AdminClientPreviewOffer } from './adminClientPreviewOffer';
+import type { AdminClientPreviewSatTutor } from './adminClientPreviewSatTutor';
 import type { Dashboard } from './dashboard';
 import type { FinancialSummary } from './financialSummary';
 
@@ -19,5 +19,6 @@ export type AdminClientDashboard = Dashboard & {
   previewFinancials: FinancialSummary;
   previewBooking: AdminClientPreviewBooking;
   previewConsultingTutors?: AdminClientPreviewConsultingTutor[];
+  /** Sophia Sleiman's SAT tutor cards. Victoria stays Coming soon until her calendar connects. */
   previewSatTutors?: AdminClientPreviewSatTutor[];
 };
