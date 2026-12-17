@@ -287,7 +287,7 @@ export const GetAdminCurriculumResponse = zod.object({
   "durationMinutes": zod.number(),
   "bookingStatus": zod.string(),
   "meetingUrl": zod.string().nullable(),
-  "meetUrl": zod.string().nullish().describe('Per-session Google Meet override. Null when the join link is resolved from the calendar event or the course.'),
+  "meetUrl": zod.string().nullish(),
   "calendarEventUrl": zod.string().nullish(),
   "student": zod.object({
   "id": zod.string().optional(),
@@ -320,7 +320,7 @@ export const GetAdminCurriculumResponse = zod.object({
   "submissionCount": zod.number(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When the session student hid this quiz from their active list.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 })),
   "blocks": zod.array(zod.object({
   "id": zod.string(),
@@ -681,13 +681,12 @@ export const GetAdminClientDashboardResponse = zod.object({
   "deadline": zod.coerce.date().nullish(),
   "questionCount": zod.number(),
   "timeLimitMinutes": zod.number(),
-  "softTimeLimit": zod.boolean().optional().describe('When true, the time limit is a guide. The attempt never expires or auto-submits.'),
   "attemptCount": zod.number(),
   "maxAttempts": zod.number(),
   "latestScore": zod.number().nullish(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When this student hid the quiz from their active list. Null when it is still active. Does not change grading.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 }).nullable(),
   "latestResult": zod.union([zod.object({
   "status": zod.enum(['submitted', 'expired']),
@@ -731,13 +730,12 @@ export const GetAdminClientDashboardResponse = zod.object({
   "deadline": zod.coerce.date().nullish(),
   "questionCount": zod.number(),
   "timeLimitMinutes": zod.number(),
-  "softTimeLimit": zod.boolean().optional().describe('When true, the time limit is a guide. The attempt never expires or auto-submits.'),
   "attemptCount": zod.number(),
   "maxAttempts": zod.number(),
   "latestScore": zod.number().nullish(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When this student hid the quiz from their active list. Null when it is still active. Does not change grading.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 })),
   "materials": zod.array(zod.object({
   "id": zod.string(),
@@ -818,16 +816,7 @@ export const GetAdminClientDashboardResponse = zod.object({
   "examples": zod.array(zod.string()).optional()
 })).optional()
 })),
-  "openReviewCount": zod.number(),
-  "openInvoice": zod.object({
-  "id": zod.string(),
-  "title": zod.string(),
-  "coverage": zod.array(zod.string()),
-  "totalCents": zod.number(),
-  "dueOn": zod.string(),
-  "status": zod.enum(['pending', 'sent', 'overdue']),
-  "payUrl": zod.string()
-}).optional().describe('Unpaid invoice shown only on that student\'s own dashboard. Omitted once paid and for every other account.')
+  "openReviewCount": zod.number()
 }).and(zod.object({
   "adminPreview": zod.literal(true),
   "previewOffer": zod.object({
@@ -967,7 +956,7 @@ export const GetAdminClientDashboardResponse = zod.object({
   "calendarConnected": zod.boolean(),
   "comingSoon": zod.boolean(),
   "bookable": zod.boolean()
-})).optional().describe('Sophia Sleiman\'s SAT tutor cards. Victoria stays Coming soon until her calendar connects.')
+})).optional()
 }))
 
 
@@ -1064,7 +1053,7 @@ export const CreateAdminAssignmentResponse = zod.object({
   "submissionCount": zod.number(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When the session student hid this quiz from their active list.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 })
 
 
@@ -1119,7 +1108,7 @@ export const UpdateAdminAssignmentResponse = zod.object({
   "submissionCount": zod.number(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When the session student hid this quiz from their active list.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 })
 
 
@@ -1154,7 +1143,7 @@ export const CloneAdminAssignmentToSessionResponse = zod.object({
   "submissionCount": zod.number(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When the session student hid this quiz from their active list.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 })
 
 
@@ -1239,7 +1228,7 @@ export const createAdminSessionBodySubjectMax = 100;
 export const createAdminSessionBodyDurationMinutesMin = 15;
 export const createAdminSessionBodyDurationMinutesMax = 480;
 
-export const createAdminSessionBodyOverrideProviderConflictDefault = false;
+
 
 export const CreateAdminSessionBody = zod.object({
   "courseId": zod.string(),
@@ -1251,8 +1240,8 @@ export const CreateAdminSessionBody = zod.object({
   "status": zod.enum(['draft', 'published', 'completed', 'archived']).optional(),
   "durationMinutes": zod.number().min(createAdminSessionBodyDurationMinutesMin).max(createAdminSessionBodyDurationMinutesMax),
   "bookingStatus": zod.enum(['confirmed', 'pending', 'cancelled', 'rescheduled']).optional(),
-  "meetUrl": zod.string().nullish().describe('https:\/\/meet.google.com URL for this session, or null to clear the override.'),
-  "overrideProviderConflict": zod.boolean().default(createAdminSessionBodyOverrideProviderConflictDefault).describe('When true, ignore only the tutor Google free\/busy conflict. Tutor, client, and shared-Meet collisions still block.')
+  "meetUrl": zod.string().nullish(),
+  "overrideProviderConflict": zod.boolean().default(false)
 })
 
 export const CreateAdminSessionResponse = zod.object({
@@ -1267,7 +1256,7 @@ export const CreateAdminSessionResponse = zod.object({
   "durationMinutes": zod.number(),
   "bookingStatus": zod.string(),
   "meetingUrl": zod.string().nullable(),
-  "meetUrl": zod.string().nullish().describe('Per-session Google Meet override. Null when the join link is resolved from the calendar event or the course.'),
+  "meetUrl": zod.string().nullish(),
   "calendarEventUrl": zod.string().nullish(),
   "student": zod.object({
   "id": zod.string().optional(),
@@ -1301,7 +1290,7 @@ export const updateAdminSessionBodyTitleMax = 200;
 export const updateAdminSessionBodyDurationMinutesMin = 15;
 export const updateAdminSessionBodyDurationMinutesMax = 480;
 
-export const updateAdminSessionBodyOverrideProviderConflictDefault = false;
+
 
 export const UpdateAdminSessionBody = zod.object({
   "courseId": zod.string().optional(),
@@ -1314,8 +1303,8 @@ export const UpdateAdminSessionBody = zod.object({
   "status": zod.enum(['draft', 'published', 'completed', 'archived']).optional(),
   "durationMinutes": zod.number().min(updateAdminSessionBodyDurationMinutesMin).max(updateAdminSessionBodyDurationMinutesMax).optional(),
   "bookingStatus": zod.enum(['confirmed', 'pending', 'cancelled', 'rescheduled']).optional(),
-  "meetUrl": zod.string().nullish().describe('https:\/\/meet.google.com URL for this session, or null to clear the override.'),
-  "overrideProviderConflict": zod.boolean().default(updateAdminSessionBodyOverrideProviderConflictDefault).describe('When true, ignore only the tutor Google free\/busy conflict. Tutor, client, and shared-Meet collisions still block.')
+  "meetUrl": zod.string().nullish(),
+  "overrideProviderConflict": zod.boolean().default(false)
 })
 
 export const UpdateAdminSessionResponse = zod.object({
@@ -1330,7 +1319,7 @@ export const UpdateAdminSessionResponse = zod.object({
   "durationMinutes": zod.number(),
   "bookingStatus": zod.string(),
   "meetingUrl": zod.string().nullable(),
-  "meetUrl": zod.string().nullish().describe('Per-session Google Meet override. Null when the join link is resolved from the calendar event or the course.'),
+  "meetUrl": zod.string().nullish(),
   "calendarEventUrl": zod.string().nullish(),
   "student": zod.object({
   "id": zod.string().optional(),
@@ -1432,7 +1421,7 @@ export const GetTutorCurriculumResponse = zod.object({
   "durationMinutes": zod.number(),
   "bookingStatus": zod.string(),
   "meetingUrl": zod.string().nullable(),
-  "meetUrl": zod.string().nullish().describe('Per-session Google Meet override. Null when the join link is resolved from the calendar event or the course.'),
+  "meetUrl": zod.string().nullish(),
   "calendarEventUrl": zod.string().nullish(),
   "student": zod.object({
   "id": zod.string().optional(),
@@ -1465,7 +1454,7 @@ export const GetTutorCurriculumResponse = zod.object({
   "submissionCount": zod.number(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When the session student hid this quiz from their active list.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 })),
   "libraryAssets": zod.array(zod.object({
   "id": zod.string(),
@@ -1509,7 +1498,7 @@ export const createTutorSessionBodySubjectMax = 100;
 export const createTutorSessionBodyDurationMinutesMin = 15;
 export const createTutorSessionBodyDurationMinutesMax = 480;
 
-export const createTutorSessionBodyOverrideProviderConflictDefault = false;
+
 
 export const CreateTutorSessionBody = zod.object({
   "courseId": zod.string(),
@@ -1521,8 +1510,8 @@ export const CreateTutorSessionBody = zod.object({
   "status": zod.enum(['draft', 'published', 'completed', 'archived']).optional(),
   "durationMinutes": zod.number().min(createTutorSessionBodyDurationMinutesMin).max(createTutorSessionBodyDurationMinutesMax),
   "bookingStatus": zod.enum(['confirmed', 'pending', 'cancelled', 'rescheduled']).optional(),
-  "meetUrl": zod.string().nullish().describe('https:\/\/meet.google.com URL for this session, or null to clear the override.'),
-  "overrideProviderConflict": zod.boolean().default(createTutorSessionBodyOverrideProviderConflictDefault).describe('When true, ignore only the tutor Google free\/busy conflict. Tutor, client, and shared-Meet collisions still block.')
+  "meetUrl": zod.string().nullish(),
+  "overrideProviderConflict": zod.boolean().default(false)
 })
 
 export const CreateTutorSessionResponse = zod.object({
@@ -1537,7 +1526,7 @@ export const CreateTutorSessionResponse = zod.object({
   "durationMinutes": zod.number(),
   "bookingStatus": zod.string(),
   "meetingUrl": zod.string().nullable(),
-  "meetUrl": zod.string().nullish().describe('Per-session Google Meet override. Null when the join link is resolved from the calendar event or the course.'),
+  "meetUrl": zod.string().nullish(),
   "calendarEventUrl": zod.string().nullish(),
   "student": zod.object({
   "id": zod.string().optional(),
@@ -1592,7 +1581,7 @@ export const CreateTutorReusableQuizResponse = zod.object({
   "submissionCount": zod.number(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When the session student hid this quiz from their active list.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 })
 
 
@@ -1609,7 +1598,8 @@ export const CreateTutorSessionQuestionBody = zod.object({
   "choices": zod.array(zod.object({
   "id": zod.string(),
   "label": zod.string(),
-  "text": zod.string()
+  "text": zod.string(),
+  "image": zod.string().optional()
 })).optional(),
   "correctAnswer": zod.string().optional(),
   "explanation": zod.string().optional()
@@ -1626,15 +1616,14 @@ export const CreateTutorSessionQuestionResponse = zod.object({
   "id": zod.string(),
   "label": zod.string(),
   "text": zod.string(),
-  "image": zod.string().optional().describe('Optional figure for this choice. A \/media path or https URL.')
+  "image": zod.string().optional()
 })).optional(),
   "skill": zod.string(),
   "difficulty": zod.enum(['foundational', 'medium', 'hard']),
   "predictionFirst": zod.boolean(),
   "correctAnswer": zod.string().optional(),
   "explanation": zod.string().optional(),
-  "presentation": zod.enum(['text', 'figure_primary']).optional(),
-  "curated": zod.boolean().optional().describe('Checked transcription. The written stem, figures, and choices are shown as stored.')
+  "presentation": zod.enum(['text', 'figure_primary']).optional()
 })
 
 
@@ -1706,7 +1695,8 @@ export const GetSatBankCollectionResponse = zod.object({
   "choices": zod.array(zod.object({
   "id": zod.string(),
   "label": zod.string(),
-  "text": zod.string()
+  "text": zod.string(),
+  "image": zod.string().optional()
 })).optional(),
   "skill": zod.string().nullish(),
   "domain": zod.string().nullish(),
@@ -1759,7 +1749,8 @@ export const ListSatBankQuestionsResponseItem = zod.object({
   "choices": zod.array(zod.object({
   "id": zod.string(),
   "label": zod.string(),
-  "text": zod.string()
+  "text": zod.string(),
+  "image": zod.string().optional()
 })).optional(),
   "skill": zod.string().nullish(),
   "domain": zod.string().nullish(),
@@ -1935,7 +1926,7 @@ export const GetBillingHistoryResponse = zod.object({
   "sessionStart": zod.string().nullish(),
   "amountCents": zod.number().nullish(),
   "status": zod.string(),
-  "documentUrl": zod.string().nullish().describe('Receipt link for a settled invoice. Never a live pay link.')
+  "documentUrl": zod.string().nullish()
 }))
 })
 
@@ -2491,13 +2482,12 @@ export const GetDashboardResponse = zod.object({
   "deadline": zod.coerce.date().nullish(),
   "questionCount": zod.number(),
   "timeLimitMinutes": zod.number(),
-  "softTimeLimit": zod.boolean().optional().describe('When true, the time limit is a guide. The attempt never expires or auto-submits.'),
   "attemptCount": zod.number(),
   "maxAttempts": zod.number(),
   "latestScore": zod.number().nullish(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When this student hid the quiz from their active list. Null when it is still active. Does not change grading.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 }).nullable(),
   "latestResult": zod.union([zod.object({
   "status": zod.enum(['submitted', 'expired']),
@@ -2541,13 +2531,12 @@ export const GetDashboardResponse = zod.object({
   "deadline": zod.coerce.date().nullish(),
   "questionCount": zod.number(),
   "timeLimitMinutes": zod.number(),
-  "softTimeLimit": zod.boolean().optional().describe('When true, the time limit is a guide. The attempt never expires or auto-submits.'),
   "attemptCount": zod.number(),
   "maxAttempts": zod.number(),
   "latestScore": zod.number().nullish(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When this student hid the quiz from their active list. Null when it is still active. Does not change grading.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 })),
   "materials": zod.array(zod.object({
   "id": zod.string(),
@@ -2637,7 +2626,7 @@ export const GetDashboardResponse = zod.object({
   "dueOn": zod.string(),
   "status": zod.enum(['pending', 'sent', 'overdue']),
   "payUrl": zod.string()
-}).optional().describe('Unpaid invoice shown only on that student\'s own dashboard. Omitted once paid and for every other account.')
+}).optional()
 })
 
 
@@ -2958,13 +2947,12 @@ export const GetSessionResponse = zod.object({
   "deadline": zod.coerce.date().nullish(),
   "questionCount": zod.number(),
   "timeLimitMinutes": zod.number(),
-  "softTimeLimit": zod.boolean().optional().describe('When true, the time limit is a guide. The attempt never expires or auto-submits.'),
   "attemptCount": zod.number(),
   "maxAttempts": zod.number(),
   "latestScore": zod.number().nullish(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When this student hid the quiz from their active list. Null when it is still active. Does not change grading.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 })),
   "studentNotes": zod.string().nullish(),
   "tutorNotes": zod.string().nullish(),
@@ -2976,7 +2964,7 @@ export const GetSessionResponse = zod.object({
   "deadline": zod.coerce.date().nullable(),
   "attemptId": zod.string().nullable(),
   "attemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullable(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When the session student hid this quiz from their active list.'),
+  "studentResolvedAt": zod.coerce.date().nullish(),
   "score": zod.number().nullable(),
   "submittedAt": zod.coerce.date().nullish(),
   "mistakeCount": zod.number(),
@@ -3105,13 +3093,12 @@ export const GetAdaptiveCurriculumResponse = zod.object({
   "deadline": zod.coerce.date().nullish(),
   "questionCount": zod.number(),
   "timeLimitMinutes": zod.number(),
-  "softTimeLimit": zod.boolean().optional().describe('When true, the time limit is a guide. The attempt never expires or auto-submits.'),
   "attemptCount": zod.number(),
   "maxAttempts": zod.number(),
   "latestScore": zod.number().nullish(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When this student hid the quiz from their active list. Null when it is still active. Does not change grading.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 }).nullable(),
   "mistakes": zod.array(zod.object({
   "questionId": zod.string(),
@@ -3141,15 +3128,14 @@ export const GetAdaptiveCurriculumResponse = zod.object({
   "id": zod.string(),
   "label": zod.string(),
   "text": zod.string(),
-  "image": zod.string().optional().describe('Optional figure for this choice. A \/media path or https URL.')
+  "image": zod.string().optional()
 })).optional(),
   "skill": zod.string(),
   "difficulty": zod.enum(['foundational', 'medium', 'hard']),
   "predictionFirst": zod.boolean(),
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
-  "presentation": zod.enum(['text', 'figure_primary']).optional(),
-  "curated": zod.boolean().optional().describe('Checked transcription. The written stem, figures, and choices are shown as stored.')
+  "presentation": zod.enum(['text', 'figure_primary']).optional()
 }).and(zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
@@ -3168,15 +3154,14 @@ export const GetAdaptiveCurriculumResponse = zod.object({
   "id": zod.string(),
   "label": zod.string(),
   "text": zod.string(),
-  "image": zod.string().optional().describe('Optional figure for this choice. A \/media path or https URL.')
+  "image": zod.string().optional()
 })).optional(),
   "skill": zod.string(),
   "difficulty": zod.enum(['foundational', 'medium', 'hard']),
   "predictionFirst": zod.boolean(),
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
-  "presentation": zod.enum(['text', 'figure_primary']).optional(),
-  "curated": zod.boolean().optional().describe('Checked transcription. The written stem, figures, and choices are shown as stored.')
+  "presentation": zod.enum(['text', 'figure_primary']).optional()
 }).and(zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
@@ -3223,13 +3208,12 @@ export const RefreshAdaptiveCurriculumResponse = zod.object({
   "deadline": zod.coerce.date().nullish(),
   "questionCount": zod.number(),
   "timeLimitMinutes": zod.number(),
-  "softTimeLimit": zod.boolean().optional().describe('When true, the time limit is a guide. The attempt never expires or auto-submits.'),
   "attemptCount": zod.number(),
   "maxAttempts": zod.number(),
   "latestScore": zod.number().nullish(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When this student hid the quiz from their active list. Null when it is still active. Does not change grading.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 }).nullable(),
   "mistakes": zod.array(zod.object({
   "questionId": zod.string(),
@@ -3259,15 +3243,14 @@ export const RefreshAdaptiveCurriculumResponse = zod.object({
   "id": zod.string(),
   "label": zod.string(),
   "text": zod.string(),
-  "image": zod.string().optional().describe('Optional figure for this choice. A \/media path or https URL.')
+  "image": zod.string().optional()
 })).optional(),
   "skill": zod.string(),
   "difficulty": zod.enum(['foundational', 'medium', 'hard']),
   "predictionFirst": zod.boolean(),
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
-  "presentation": zod.enum(['text', 'figure_primary']).optional(),
-  "curated": zod.boolean().optional().describe('Checked transcription. The written stem, figures, and choices are shown as stored.')
+  "presentation": zod.enum(['text', 'figure_primary']).optional()
 }).and(zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
@@ -3286,15 +3269,14 @@ export const RefreshAdaptiveCurriculumResponse = zod.object({
   "id": zod.string(),
   "label": zod.string(),
   "text": zod.string(),
-  "image": zod.string().optional().describe('Optional figure for this choice. A \/media path or https URL.')
+  "image": zod.string().optional()
 })).optional(),
   "skill": zod.string(),
   "difficulty": zod.enum(['foundational', 'medium', 'hard']),
   "predictionFirst": zod.boolean(),
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
-  "presentation": zod.enum(['text', 'figure_primary']).optional(),
-  "curated": zod.boolean().optional().describe('Checked transcription. The written stem, figures, and choices are shown as stored.')
+  "presentation": zod.enum(['text', 'figure_primary']).optional()
 }).and(zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
@@ -3359,15 +3341,14 @@ export const UpdateAdaptiveRecommendationResponse = zod.object({
   "id": zod.string(),
   "label": zod.string(),
   "text": zod.string(),
-  "image": zod.string().optional().describe('Optional figure for this choice. A \/media path or https URL.')
+  "image": zod.string().optional()
 })).optional(),
   "skill": zod.string(),
   "difficulty": zod.enum(['foundational', 'medium', 'hard']),
   "predictionFirst": zod.boolean(),
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
-  "presentation": zod.enum(['text', 'figure_primary']).optional(),
-  "curated": zod.boolean().optional().describe('Checked transcription. The written stem, figures, and choices are shown as stored.')
+  "presentation": zod.enum(['text', 'figure_primary']).optional()
 }).and(zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
@@ -3426,13 +3407,12 @@ export const ListAssignmentsResponseItem = zod.object({
   "deadline": zod.coerce.date().nullish(),
   "questionCount": zod.number(),
   "timeLimitMinutes": zod.number(),
-  "softTimeLimit": zod.boolean().optional().describe('When true, the time limit is a guide. The attempt never expires or auto-submits.'),
   "attemptCount": zod.number(),
   "maxAttempts": zod.number(),
   "latestScore": zod.number().nullish(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When this student hid the quiz from their active list. Null when it is still active. Does not change grading.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 })
 export const ListAssignmentsResponse = zod.array(ListAssignmentsResponseItem)
 
@@ -3454,19 +3434,19 @@ export const GetAssignmentResponse = zod.object({
   "deadline": zod.coerce.date().nullish(),
   "questionCount": zod.number(),
   "timeLimitMinutes": zod.number(),
-  "softTimeLimit": zod.boolean().optional().describe('When true, the time limit is a guide. The attempt never expires or auto-submits.'),
+  "softTimeLimit": zod.boolean().optional(),
   "attemptCount": zod.number(),
   "maxAttempts": zod.number(),
   "latestScore": zod.number().nullish(),
   "latestAttemptId": zod.string().nullish(),
   "latestAttemptStatus": zod.union([zod.literal('active'),zod.literal('paused'),zod.literal('submitted'),zod.literal('expired'),zod.literal(null)]).nullish(),
-  "studentResolvedAt": zod.coerce.date().nullish().describe('When this student hid the quiz from their active list. Null when it is still active. Does not change grading.')
+  "studentResolvedAt": zod.coerce.date().nullish()
 }).and(zod.object({
   "instructions": zod.string(),
-  "instructionsFootnote": zod.string().nullish().describe('Small muted note under the instructions. Null hides it.'),
-  "referenceSheet": zod.string().nullish().describe('Opt-in reference. sat_math shows the SAT math reference sheet. A \/media or https URL shows that image. Null hides the button.'),
-  "markForReview": zod.boolean().optional().describe('When true, the per-question flag is labeled Mark for review.'),
-  "eliminateChoices": zod.boolean().optional().describe('When true, the student can strike out answer choices.'),
+  "instructionsFootnote": zod.string().nullish(),
+  "referenceSheet": zod.string().nullish(),
+  "markForReview": zod.boolean().optional(),
+  "eliminateChoices": zod.boolean().optional(),
   "questions": zod.array(zod.object({
   "id": zod.string(),
   "position": zod.number(),
@@ -3478,7 +3458,7 @@ export const GetAssignmentResponse = zod.object({
   "id": zod.string(),
   "label": zod.string(),
   "text": zod.string(),
-  "image": zod.string().optional().describe('Optional figure for this choice. A \/media path or https URL.')
+  "image": zod.string().optional()
 })).optional(),
   "skill": zod.string(),
   "difficulty": zod.enum(['foundational', 'medium', 'hard']),
@@ -3486,37 +3466,9 @@ export const GetAssignmentResponse = zod.object({
   "correctAnswer": zod.string().optional(),
   "explanation": zod.string().optional(),
   "presentation": zod.enum(['text', 'figure_primary']).optional(),
-  "curated": zod.boolean().optional().describe('Checked transcription. The written stem, figures, and choices are shown as stored.')
+  "curated": zod.boolean().optional()
 }))
 }))
-
-
-/**
- * Stores one resolution row for this student and assignment. Idempotent. Does not delete the assignment, attempts, or results, and does not email. Administrators, tutors, and viewers cannot resolve on the student's behalf.
- * @summary Hide a quiz from the signed-in student's active list
- */
-export const ResolveStudentQuizParams = zod.object({
-  "assignmentId": zod.coerce.string()
-})
-
-export const ResolveStudentQuizResponse = zod.object({
-  "assignmentId": zod.string(),
-  "studentResolvedAt": zod.coerce.date()
-})
-
-
-/**
- * Deletes only that student's resolution row. Idempotent. Does not change the assignment, attempts, or results, and does not email.
- * @summary Restore a quiz to the signed-in student's active list
- */
-export const UnresolveStudentQuizParams = zod.object({
-  "assignmentId": zod.coerce.string()
-})
-
-export const UnresolveStudentQuizResponse = zod.object({
-  "assignmentId": zod.string(),
-  "studentResolvedAt": zod.coerce.date().nullish()
-})
 
 
 /**
@@ -3539,7 +3491,6 @@ export const StartAttemptResponse = zod.object({
   "pausedSeconds": zod.number(),
   "pauseCount": zod.number(),
   "remainingSeconds": zod.number(),
-  "softTimeLimit": zod.boolean().optional().describe('When true, remainingSeconds may be negative and the attempt stays open.'),
   "currentQuestionIndex": zod.number().min(startAttemptResponseCurrentQuestionIndexMin),
   "responses": zod.array(zod.object({
   "questionId": zod.string(),
@@ -3547,7 +3498,7 @@ export const StartAttemptResponse = zod.object({
   "predictionLocked": zod.boolean(),
   "finalAnswer": zod.string().nullable(),
   "flagged": zod.boolean().describe('Review mark for the current question. The student stays in the quiz and can return to it. The answer is still scored.\n'),
-  "eliminatedChoiceIds": zod.array(zod.string()).optional().describe('Choice ids the student struck out on this question.'),
+  "eliminatedChoiceIds": zod.array(zod.string()).optional(),
   "savedAt": zod.coerce.date().optional(),
   "revealed": zod.boolean().optional(),
   "correct": zod.boolean().nullish(),
@@ -3587,8 +3538,6 @@ export const StartAttemptResponse = zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
   "skill": zod.string(),
-  "subject": zod.string().optional().describe('Exam subject stored on the question, such as IELTS Listening.'),
-  "domain": zod.string().nullish(),
   "questionType": zod.string().optional(),
   "difficulty": zod.string().optional(),
   "timeSpentSeconds": zod.number().optional(),
@@ -3668,7 +3617,7 @@ export const GetAttemptResponse = zod.object({
   "pausedSeconds": zod.number(),
   "pauseCount": zod.number(),
   "remainingSeconds": zod.number(),
-  "softTimeLimit": zod.boolean().optional().describe('When true, remainingSeconds may be negative and the attempt stays open.'),
+  "softTimeLimit": zod.boolean().optional(),
   "currentQuestionIndex": zod.number().min(getAttemptResponseCurrentQuestionIndexMin),
   "responses": zod.array(zod.object({
   "questionId": zod.string(),
@@ -3676,7 +3625,7 @@ export const GetAttemptResponse = zod.object({
   "predictionLocked": zod.boolean(),
   "finalAnswer": zod.string().nullable(),
   "flagged": zod.boolean().describe('Review mark for the current question. The student stays in the quiz and can return to it. The answer is still scored.\n'),
-  "eliminatedChoiceIds": zod.array(zod.string()).optional().describe('Choice ids the student struck out on this question.'),
+  "eliminatedChoiceIds": zod.array(zod.string()).optional(),
   "savedAt": zod.coerce.date().optional(),
   "revealed": zod.boolean().optional(),
   "correct": zod.boolean().nullish(),
@@ -3716,8 +3665,6 @@ export const GetAttemptResponse = zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
   "skill": zod.string(),
-  "subject": zod.string().optional().describe('Exam subject stored on the question, such as IELTS Listening.'),
-  "domain": zod.string().nullish(),
   "questionType": zod.string().optional(),
   "difficulty": zod.string().optional(),
   "timeSpentSeconds": zod.number().optional(),
@@ -3817,8 +3764,8 @@ export const GetAttemptResultResponse = zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
   "skill": zod.string(),
-  "subject": zod.string().optional().describe('Exam subject stored on the question, such as IELTS Listening.'),
-  "domain": zod.string().nullish(),
+  "subject": zod.string().optional(),
+  "domain": zod.string().nullable().optional(),
   "questionType": zod.string().optional(),
   "difficulty": zod.string().optional(),
   "timeSpentSeconds": zod.number().optional(),
@@ -3900,8 +3847,6 @@ export const GetAttemptWrongAnswersResponse = zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
   "skill": zod.string(),
-  "subject": zod.string().optional().describe('Exam subject stored on the question, such as IELTS Listening.'),
-  "domain": zod.string().nullish(),
   "questionType": zod.string().optional(),
   "difficulty": zod.string().optional(),
   "timeSpentSeconds": zod.number().optional(),
@@ -3965,8 +3910,6 @@ export const UpdateAttemptReviewResponse = zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
   "skill": zod.string(),
-  "subject": zod.string().optional().describe('Exam subject stored on the question, such as IELTS Listening.'),
-  "domain": zod.string().nullish(),
   "questionType": zod.string().optional(),
   "difficulty": zod.string().optional(),
   "timeSpentSeconds": zod.number().optional(),
@@ -4060,7 +4003,7 @@ export const SaveAttemptResponseResponse = zod.object({
   "predictionLocked": zod.boolean(),
   "finalAnswer": zod.string().nullable(),
   "flagged": zod.boolean().describe('Review mark for the current question. The student stays in the quiz and can return to it. The answer is still scored.\n'),
-  "eliminatedChoiceIds": zod.array(zod.string()).optional().describe('Choice ids the student struck out on this question.'),
+  "eliminatedChoiceIds": zod.array(zod.string()).optional(),
   "savedAt": zod.coerce.date().optional(),
   "revealed": zod.boolean().optional(),
   "correct": zod.boolean().nullish(),
@@ -4106,7 +4049,6 @@ export const PauseAttemptResponse = zod.object({
   "pausedSeconds": zod.number(),
   "pauseCount": zod.number(),
   "remainingSeconds": zod.number(),
-  "softTimeLimit": zod.boolean().optional().describe('When true, remainingSeconds may be negative and the attempt stays open.'),
   "currentQuestionIndex": zod.number().min(pauseAttemptResponseCurrentQuestionIndexMin),
   "responses": zod.array(zod.object({
   "questionId": zod.string(),
@@ -4114,7 +4056,7 @@ export const PauseAttemptResponse = zod.object({
   "predictionLocked": zod.boolean(),
   "finalAnswer": zod.string().nullable(),
   "flagged": zod.boolean().describe('Review mark for the current question. The student stays in the quiz and can return to it. The answer is still scored.\n'),
-  "eliminatedChoiceIds": zod.array(zod.string()).optional().describe('Choice ids the student struck out on this question.'),
+  "eliminatedChoiceIds": zod.array(zod.string()).optional(),
   "savedAt": zod.coerce.date().optional(),
   "revealed": zod.boolean().optional(),
   "correct": zod.boolean().nullish(),
@@ -4154,8 +4096,6 @@ export const PauseAttemptResponse = zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
   "skill": zod.string(),
-  "subject": zod.string().optional().describe('Exam subject stored on the question, such as IELTS Listening.'),
-  "domain": zod.string().nullish(),
   "questionType": zod.string().optional(),
   "difficulty": zod.string().optional(),
   "timeSpentSeconds": zod.number().optional(),
@@ -4235,7 +4175,6 @@ export const ResumeAttemptResponse = zod.object({
   "pausedSeconds": zod.number(),
   "pauseCount": zod.number(),
   "remainingSeconds": zod.number(),
-  "softTimeLimit": zod.boolean().optional().describe('When true, remainingSeconds may be negative and the attempt stays open.'),
   "currentQuestionIndex": zod.number().min(resumeAttemptResponseCurrentQuestionIndexMin),
   "responses": zod.array(zod.object({
   "questionId": zod.string(),
@@ -4243,7 +4182,7 @@ export const ResumeAttemptResponse = zod.object({
   "predictionLocked": zod.boolean(),
   "finalAnswer": zod.string().nullable(),
   "flagged": zod.boolean().describe('Review mark for the current question. The student stays in the quiz and can return to it. The answer is still scored.\n'),
-  "eliminatedChoiceIds": zod.array(zod.string()).optional().describe('Choice ids the student struck out on this question.'),
+  "eliminatedChoiceIds": zod.array(zod.string()).optional(),
   "savedAt": zod.coerce.date().optional(),
   "revealed": zod.boolean().optional(),
   "correct": zod.boolean().nullish(),
@@ -4283,8 +4222,6 @@ export const ResumeAttemptResponse = zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
   "skill": zod.string(),
-  "subject": zod.string().optional().describe('Exam subject stored on the question, such as IELTS Listening.'),
-  "domain": zod.string().nullish(),
   "questionType": zod.string().optional(),
   "difficulty": zod.string().optional(),
   "timeSpentSeconds": zod.number().optional(),
@@ -4445,8 +4382,6 @@ export const SubmitAttemptResponse = zod.object({
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
   "skill": zod.string(),
-  "subject": zod.string().optional().describe('Exam subject stored on the question, such as IELTS Listening.'),
-  "domain": zod.string().nullish(),
   "questionType": zod.string().optional(),
   "difficulty": zod.string().optional(),
   "timeSpentSeconds": zod.number().optional(),
@@ -4693,7 +4628,8 @@ export const GeneratePracticeQuestionsResponseItem = zod.object({
   "choices": zod.array(zod.object({
   "id": zod.string(),
   "label": zod.string(),
-  "text": zod.string()
+  "text": zod.string(),
+  "image": zod.string().optional()
 })),
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
@@ -4729,7 +4665,8 @@ export const ListQuestionBankResponseItem = zod.object({
   "choices": zod.array(zod.object({
   "id": zod.string(),
   "label": zod.string(),
-  "text": zod.string()
+  "text": zod.string(),
+  "image": zod.string().optional()
 })),
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
@@ -4781,7 +4718,8 @@ export const UpdateQuestionBankItemBody = zod.object({
   "choices": zod.array(zod.object({
   "id": zod.string(),
   "label": zod.string(),
-  "text": zod.string()
+  "text": zod.string(),
+  "image": zod.string().optional()
 })).optional(),
   "correctAnswer": zod.string().min(1).optional(),
   "explanation": zod.string().min(1).max(updateQuestionBankItemBodyExplanationMax).optional(),
@@ -4802,7 +4740,8 @@ export const UpdateQuestionBankItemResponse = zod.object({
   "choices": zod.array(zod.object({
   "id": zod.string(),
   "label": zod.string(),
-  "text": zod.string()
+  "text": zod.string(),
+  "image": zod.string().optional()
 })),
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
@@ -4846,7 +4785,8 @@ export const AttachQuestionToAssignmentResponse = zod.object({
   "choices": zod.array(zod.object({
   "id": zod.string(),
   "label": zod.string(),
-  "text": zod.string()
+  "text": zod.string(),
+  "image": zod.string().optional()
 })),
   "correctAnswer": zod.string(),
   "explanation": zod.string(),
@@ -4898,15 +4838,14 @@ export const UpdateAssignmentQuestionResponse = zod.object({
   "id": zod.string(),
   "label": zod.string(),
   "text": zod.string(),
-  "image": zod.string().optional().describe('Optional figure for this choice. A \/media path or https URL.')
+  "image": zod.string().optional()
 })).optional(),
   "skill": zod.string(),
   "difficulty": zod.enum(['foundational', 'medium', 'hard']),
   "predictionFirst": zod.boolean(),
   "correctAnswer": zod.string().optional(),
   "explanation": zod.string().optional(),
-  "presentation": zod.enum(['text', 'figure_primary']).optional(),
-  "curated": zod.boolean().optional().describe('Checked transcription. The written stem, figures, and choices are shown as stored.')
+  "presentation": zod.enum(['text', 'figure_primary']).optional()
 })
 
 
@@ -5014,7 +4953,8 @@ export const GetSessionLessonResponse = zod.object({
   "choices": zod.array(zod.object({
   "id": zod.string(),
   "label": zod.string(),
-  "text": zod.string()
+  "text": zod.string(),
+  "image": zod.string().optional()
 })).optional(),
   "studentAnswer": zod.string().nullish(),
   "correctAnswer": zod.string(),
@@ -5040,7 +4980,8 @@ export const GetSessionLessonResponse = zod.object({
   "choices": zod.array(zod.object({
   "id": zod.string(),
   "label": zod.string(),
-  "text": zod.string()
+  "text": zod.string(),
+  "image": zod.string().optional()
 })).optional(),
   "studentAnswer": zod.string().nullish(),
   "correctAnswer": zod.string().nullish(),
@@ -5074,7 +5015,8 @@ export const RequestSessionRetryResponse = zod.object({
   "choices": zod.array(zod.object({
   "id": zod.string(),
   "label": zod.string(),
-  "text": zod.string()
+  "text": zod.string(),
+  "image": zod.string().optional()
 })).optional(),
   "skill": zod.string(),
   "domain": zod.string().optional(),

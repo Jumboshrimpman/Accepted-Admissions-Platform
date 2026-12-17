@@ -1395,6 +1395,7 @@ test("SAT /media/ figures and grid-ins match main; IELTS relative plan image sta
     correctAnswer: "B",
   };
   assert.equal(isIeltsListeningQuizItem(ieltsSprPlan), true);
+  assert.equal(isAuthoredGridInQuestion(ieltsSprPlan), true);
   assert.equal(isStudentAnswerableQuizQuestion(ieltsSprPlan), true);
   assert.equal(isStudentUsableServedQuestion(ieltsSprPlan), true);
   assert.equal(shouldHideQuizOcrStem(ieltsSprPlan), false);

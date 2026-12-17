@@ -489,10 +489,11 @@ export function isIeltsStyleQuizSubject(input: {
   subject?: string | null;
   section?: string | null;
   domain?: string | null;
+  skill?: string | null;
   examFamily?: string | null;
 }): boolean {
   const haystack =
-    `${input.subject ?? ""} ${input.domain ?? ""} ${input.section ?? ""} ${input.examFamily ?? ""}`.toLowerCase();
+    `${input.subject ?? ""} ${input.domain ?? ""} ${input.skill ?? ""} ${input.section ?? ""} ${input.examFamily ?? ""}`.toLowerCase();
   return (
     haystack.includes("ielts") ||
     input.section === "reading" ||

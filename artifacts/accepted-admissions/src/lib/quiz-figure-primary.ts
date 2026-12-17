@@ -1144,10 +1144,13 @@ export function hasCompleteLetterChoiceText(
 export function isAuthoredGridInQuestion(
   question: Pick<AssignmentQuestion, "prompt" | "stimulus" | "choices" | "presentation" | "questionType"> & {
     curated?: boolean | null;
-  },
+  } & QuizExamMeta,
 ): boolean {
   const type = (question.questionType ?? "").trim().toLowerCase();
   if (type !== "spr" && type !== "student_produced_response" && type !== "free_response") return false;
+  if (isIeltsListeningQuizItem(question)) {
+    return (question.prompt?.trim().length ?? 0) >= 40 && !hasCompleteLetterChoiceText(question.choices);
+  }
   if (question.curated === true) {
     return (question.prompt?.trim().length ?? 0) >= 12 && !hasCompleteWrittenLetterChoices(question.choices);
   }
