@@ -124,6 +124,7 @@ import type {
   RescoreSatBankUsableFlags200,
   ResetFirstSatPreworkBody,
   ResetSessionPreworkBody,
+  ResolveStudentQuiz200,
   RetryOutcome,
   RetryOutcomeInput,
   ReviewQueueItem,
@@ -147,6 +148,7 @@ import type {
   TutorReusableQuizInput,
   TutorSessionQuestionInput,
   UnauthorizedResponse,
+  UnresolveStudentQuiz200,
   UpdateAdminQuestionReport200,
   UpdateAdminQuestionReportBody
 } from './api.schemas';
@@ -5242,6 +5244,150 @@ export function useGetAssignment<TData = Awaited<ReturnType<typeof getAssignment
 
 
 
+
+export const getResolveStudentQuizUrl = (assignmentId: string,) => {
+
+
+
+
+  return `/api/assignments/${assignmentId}/resolution`
+}
+
+/**
+ * Stores one resolution row for this student and assignment. Idempotent. Does not delete the assignment, attempts, or results, and does not email. Administrators, tutors, and viewers cannot resolve on the student's behalf.
+ * @summary Hide a quiz from the signed-in student's active list
+ */
+export const resolveStudentQuiz = async (assignmentId: string, options?: Parameters<typeof customFetch>[1]): Promise<ResolveStudentQuiz200> => {
+
+  return customFetch<ResolveStudentQuiz200>(getResolveStudentQuizUrl(assignmentId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getResolveStudentQuizMutationOptions = <TError = ErrorType<UnauthorizedResponse | Error | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveStudentQuiz>>, TError,{assignmentId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof resolveStudentQuiz>>, TError,{assignmentId: string}, TContext> => {
+
+const mutationKey = ['resolveStudentQuiz'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resolveStudentQuiz>>, {assignmentId: string}> = (props) => {
+          const {assignmentId} = props ?? {};
+
+          return  resolveStudentQuiz(assignmentId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResolveStudentQuizMutationResult = NonNullable<Awaited<ReturnType<typeof resolveStudentQuiz>>>
+
+    export type ResolveStudentQuizMutationError = ErrorType<UnauthorizedResponse | Error | NotFoundResponse>
+
+    /**
+ * @summary Hide a quiz from the signed-in student's active list
+ */
+export const useResolveStudentQuiz = <TError = ErrorType<UnauthorizedResponse | Error | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resolveStudentQuiz>>, TError,{assignmentId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof resolveStudentQuiz>>,
+        TError,
+        {assignmentId: string},
+        TContext
+      > => {
+      return useMutation(getResolveStudentQuizMutationOptions(options));
+    }
+
+export const getUnresolveStudentQuizUrl = (assignmentId: string,) => {
+
+
+
+
+  return `/api/assignments/${assignmentId}/resolution`
+}
+
+/**
+ * Deletes only that student's resolution row. Idempotent. Does not change the assignment, attempts, or results, and does not email.
+ * @summary Restore a quiz to the signed-in student's active list
+ */
+export const unresolveStudentQuiz = async (assignmentId: string, options?: Parameters<typeof customFetch>[1]): Promise<UnresolveStudentQuiz200> => {
+
+  return customFetch<UnresolveStudentQuiz200>(getUnresolveStudentQuizUrl(assignmentId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getUnresolveStudentQuizMutationOptions = <TError = ErrorType<UnauthorizedResponse | Error | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unresolveStudentQuiz>>, TError,{assignmentId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof unresolveStudentQuiz>>, TError,{assignmentId: string}, TContext> => {
+
+const mutationKey = ['unresolveStudentQuiz'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof unresolveStudentQuiz>>, {assignmentId: string}> = (props) => {
+          const {assignmentId} = props ?? {};
+
+          return  unresolveStudentQuiz(assignmentId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UnresolveStudentQuizMutationResult = NonNullable<Awaited<ReturnType<typeof unresolveStudentQuiz>>>
+
+    export type UnresolveStudentQuizMutationError = ErrorType<UnauthorizedResponse | Error | NotFoundResponse>
+
+    /**
+ * @summary Restore a quiz to the signed-in student's active list
+ */
+export const useUnresolveStudentQuiz = <TError = ErrorType<UnauthorizedResponse | Error | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unresolveStudentQuiz>>, TError,{assignmentId: string}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof unresolveStudentQuiz>>,
+        TError,
+        {assignmentId: string},
+        TContext
+      > => {
+      return useMutation(getUnresolveStudentQuizMutationOptions(options));
+    }
 
 export const getStartAttemptUrl = (assignmentId: string,) => {
 

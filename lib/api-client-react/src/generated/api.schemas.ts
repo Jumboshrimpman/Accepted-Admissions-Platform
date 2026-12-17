@@ -156,7 +156,10 @@ export interface BillingHistoryPayment {
   /** @nullable */
   amountCents?: number | null;
   status: string;
-  /** Receipt link. Never a live pay link. */
+  /**
+     * Receipt link for a settled invoice. Never a live pay link.
+     * @nullable
+     */
   documentUrl?: string | null;
 }
 
@@ -1020,7 +1023,10 @@ export interface AdminSession {
   bookingStatus: string;
   /** @nullable */
   meetingUrl: string | null;
-  /** Stored per-session Meet override. Null when the join link is resolved from the calendar or course. */
+  /**
+     * Per-session Google Meet override. Null when the join link is resolved from the calendar event or the course.
+     * @nullable
+     */
   meetUrl?: string | null;
   /** @nullable */
   calendarEventUrl?: string | null;
@@ -1078,9 +1084,12 @@ export interface AdminSessionInput {
      */
   durationMinutes: number;
   bookingStatus?: AdminSessionInputBookingStatus;
-  /** @nullable */
+  /**
+     * https://meet.google.com URL for this session, or null to clear the override.
+     * @nullable
+     */
   meetUrl?: string | null;
-  /** When true, ignore only the tutor's Google free/busy conflict. Defaults to false. */
+  /** When true, ignore only the tutor Google free/busy conflict. Tutor, client, and shared-Meet collisions still block. */
   overrideProviderConflict?: boolean;
 }
 
@@ -1133,9 +1142,12 @@ export interface AdminSessionUpdate {
      */
   durationMinutes?: number;
   bookingStatus?: AdminSessionUpdateBookingStatus;
-  /** @nullable */
+  /**
+     * https://meet.google.com URL for this session, or null to clear the override.
+     * @nullable
+     */
   meetUrl?: string | null;
-  /** When true, ignore only the tutor's Google free/busy conflict. Defaults to false. */
+  /** When true, ignore only the tutor Google free/busy conflict. Tutor, client, and shared-Meet collisions still block. */
   overrideProviderConflict?: boolean;
 }
 
@@ -1194,7 +1206,10 @@ export interface AdminAssignment {
   latestAttemptId?: string | null;
   /** @nullable */
   latestAttemptStatus?: AdminAssignmentLatestAttemptStatus;
-  /** When the session student hid this quiz from their active list. @nullable */
+  /**
+     * When the session student hid this quiz from their active list.
+     * @nullable
+     */
   studentResolvedAt?: string | null;
 }
 
@@ -1653,7 +1668,7 @@ export interface AssignmentSummary {
   deadline?: string | null;
   questionCount: number;
   timeLimitMinutes: number;
-  /** When true, the time limit never expires or auto-submits. */
+  /** When true, the time limit is a guide. The attempt never expires or auto-submits. */
   softTimeLimit?: boolean;
   attemptCount: number;
   maxAttempts: number;
@@ -1663,7 +1678,10 @@ export interface AssignmentSummary {
   latestAttemptId?: string | null;
   /** @nullable */
   latestAttemptStatus?: AssignmentSummaryLatestAttemptStatus;
-  /** When this student hid the quiz from their active list. @nullable */
+  /**
+     * When this student hid the quiz from their active list. Null when it is still active. Does not change grading.
+     * @nullable
+     */
   studentResolvedAt?: string | null;
 }
 
@@ -1845,10 +1863,32 @@ export interface ReviewSubmission {
   missClusters?: AnalysisMissCluster[];
 }
 
+export type DashboardOpenInvoiceStatus = typeof DashboardOpenInvoiceStatus[keyof typeof DashboardOpenInvoiceStatus];
+
+
+export const DashboardOpenInvoiceStatus = {
+  pending: 'pending',
+  sent: 'sent',
+  overdue: 'overdue',
+} as const;
+
 export type DashboardRecentScoresItem = {
   label: string;
   score: number;
   date: string;
+};
+
+/**
+ * Unpaid invoice shown only on that student's own dashboard. Omitted once paid and for every other account.
+ */
+export type DashboardOpenInvoice = {
+  id: string;
+  title: string;
+  coverage: string[];
+  totalCents: number;
+  dueOn: string;
+  status: DashboardOpenInvoiceStatus;
+  payUrl: string;
 };
 
 export interface Dashboard {
@@ -1867,16 +1907,8 @@ export interface Dashboard {
   assignedStudents: DashboardStudent[];
   newSubmissions: ReviewSubmission[];
   openReviewCount: number;
-  /** Unpaid invoice for the signed-in student. Omitted for every other account and after payment. */
-  openInvoice?: {
-    id: string;
-    title: string;
-    coverage: string[];
-    totalCents: number;
-    dueOn: string;
-    status: "pending" | "sent" | "overdue";
-    payUrl: string;
-  };
+  /** Unpaid invoice shown only on that student's own dashboard. Omitted once paid and for every other account. */
+  openInvoice?: DashboardOpenInvoice;
 }
 
 export type AdminClientPreviewOfferDurationMinutes = typeof AdminClientPreviewOfferDurationMinutes[keyof typeof AdminClientPreviewOfferDurationMinutes];
@@ -1934,8 +1966,18 @@ export interface AdminClientPreviewConsultingTutor {
   calendarConnected: boolean;
 }
 
+export type AdminClientPreviewSatTutorTutorKey = typeof AdminClientPreviewSatTutorTutorKey[keyof typeof AdminClientPreviewSatTutorTutorKey];
+
+
+export const AdminClientPreviewSatTutorTutorKey = {
+  xavier: 'xavier',
+  nika: 'nika',
+  eunice: 'eunice',
+  victoria: 'victoria',
+} as const;
+
 export interface AdminClientPreviewSatTutor {
-  tutorKey: 'xavier' | 'nika' | 'eunice' | 'victoria';
+  tutorKey: AdminClientPreviewSatTutorTutorKey;
   id: string;
   name: string;
   title: string;
@@ -1957,6 +1999,7 @@ export type AdminClientDashboard = Dashboard & {
   previewFinancials: FinancialSummary;
   previewBooking: AdminClientPreviewBooking;
   previewConsultingTutors?: AdminClientPreviewConsultingTutor[];
+  /** Sophia Sleiman's SAT tutor cards. Victoria stays Coming soon until her calendar connects. */
   previewSatTutors?: AdminClientPreviewSatTutor[];
 };
 
@@ -2173,7 +2216,10 @@ export interface SessionHomework {
   attemptId: string | null;
   /** @nullable */
   attemptStatus: SessionHomeworkAttemptStatus;
-  /** When the session student hid this quiz from their active list. @nullable */
+  /**
+     * When the session student hid this quiz from their active list.
+     * @nullable
+     */
   studentResolvedAt?: string | null;
   /** @nullable */
   score: number | null;
@@ -2232,6 +2278,7 @@ export type AssignmentQuestionChoicesItem = {
   id: string;
   label: string;
   text: string;
+  /** Optional figure for this choice. A /media path or https URL. */
   image?: string;
 };
 
@@ -2250,6 +2297,7 @@ export interface AssignmentQuestion {
   correctAnswer?: string;
   explanation?: string;
   presentation?: AssignmentQuestionPresentation;
+  /** Checked transcription. The written stem, figures, and choices are shown as stored. */
   curated?: boolean;
 }
 
@@ -2358,16 +2406,24 @@ export interface AssignmentQuestionUpdate {
   explanation?: string;
 }
 
-export type AssignmentDetail = AssignmentSummary & {
+export type AssignmentDetail = AssignmentSummary & ({
   instructions: string;
-  /** @nullable */
+  /**
+     * Small muted note under the instructions. Null hides it.
+     * @nullable
+     */
   instructionsFootnote?: string | null;
-  /** @nullable */
+  /**
+     * Opt-in reference. sat_math shows the SAT math reference sheet. A /media or https URL shows that image. Null hides the button.
+     * @nullable
+     */
   referenceSheet?: string | null;
+  /** When true, the per-question flag is labeled Mark for review. */
   markForReview?: boolean;
+  /** When true, the student can strike out answer choices. */
   eliminateChoices?: boolean;
   questions: AssignmentQuestion[];
-};
+});
 
 export interface AttemptResponse {
   questionId: string;
@@ -2378,6 +2434,7 @@ export interface AttemptResponse {
   finalAnswer: string | null;
   /** Review mark for the current question. The student stays in the quiz and can return to it. The answer is still scored. */
   flagged: boolean;
+  /** Choice ids the student struck out on this question. */
   eliminatedChoiceIds?: string[];
   savedAt?: string;
   revealed?: boolean;
@@ -3494,6 +3551,17 @@ export const ListAssignmentsStatus = {
   completed: 'completed',
   archived: 'archived',
 } as const;
+
+export type ResolveStudentQuiz200 = {
+  assignmentId: string;
+  studentResolvedAt: string;
+};
+
+export type UnresolveStudentQuiz200 = {
+  assignmentId: string;
+  /** @nullable */
+  studentResolvedAt?: string | null;
+};
 
 export type GetAttemptResultParams = {
 /**

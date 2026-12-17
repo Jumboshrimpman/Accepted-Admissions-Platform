@@ -22,7 +22,10 @@ export interface AdminSession {
   bookingStatus: string;
   /** @nullable */
   meetingUrl: string | null;
-  /** Stored per-session Meet override. Null when the join link is resolved from the calendar or course. */
+  /**
+     * Per-session Google Meet override. Null when the join link is resolved from the calendar event or the course.
+     * @nullable
+     */
   meetUrl?: string | null;
   /** @nullable */
   calendarEventUrl?: string | null;

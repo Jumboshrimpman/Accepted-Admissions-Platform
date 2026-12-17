@@ -11,6 +11,7 @@ import type { CurrentUser } from './currentUser';
 import type { CurriculumSession } from './curriculumSession';
 import type { DashboardCredits } from './dashboardCredits';
 import type { DashboardMaterial } from './dashboardMaterial';
+import type { DashboardOpenInvoice } from './dashboardOpenInvoice';
 import type { DashboardProgress } from './dashboardProgress';
 import type { DashboardRecentScoresItem } from './dashboardRecentScoresItem';
 import type { DashboardStudent } from './dashboardStudent';
@@ -33,14 +34,6 @@ export interface Dashboard {
   assignedStudents: DashboardStudent[];
   newSubmissions: ReviewSubmission[];
   openReviewCount: number;
-  /** Unpaid invoice for the signed-in student. Omitted for every other account and after payment. */
-  openInvoice?: {
-    id: string;
-    title: string;
-    coverage: string[];
-    totalCents: number;
-    dueOn: string;
-    status: "pending" | "sent" | "overdue";
-    payUrl: string;
-  };
+  /** Unpaid invoice shown only on that student's own dashboard. Omitted once paid and for every other account. */
+  openInvoice?: DashboardOpenInvoice;
 }

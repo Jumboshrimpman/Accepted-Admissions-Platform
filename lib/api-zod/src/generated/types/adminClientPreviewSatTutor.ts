@@ -5,16 +5,7 @@
  * Accepted Admissions learning platform API
  * OpenAPI spec version: 0.1.0
  */
-
-export type AdminClientPreviewSatTutorTutorKey = typeof AdminClientPreviewSatTutorTutorKey[keyof typeof AdminClientPreviewSatTutorTutorKey];
-
-
-export const AdminClientPreviewSatTutorTutorKey = {
-  xavier: 'xavier',
-  nika: 'nika',
-  eunice: 'eunice',
-  victoria: 'victoria',
-} as const;
+import type { AdminClientPreviewSatTutorTutorKey } from './adminClientPreviewSatTutorTutorKey';
 
 export interface AdminClientPreviewSatTutor {
   tutorKey: AdminClientPreviewSatTutorTutorKey;

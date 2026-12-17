@@ -37,7 +37,6 @@ import {
   shouldHideQuizOcrStem,
   shouldShowQuizChoices,
   stemCitesVisual,
-  stripQuizMediaForChecks,
   looksExtractionMarkerBleed,
   looksSmashedAlgebraChoice,
   looksSmashedPiChoice,
@@ -1215,8 +1214,8 @@ test("IELTS listening plan labels keep the map and the prompt; SAT hide gates st
   assert.equal(stemCitesVisual("label the map"), true);
   assert.equal(stemCitesVisual("diagram below"), true);
   assert.equal(stemCitesVisual("the plan shown"), true);
-  assert.equal(looksBrokenMathOcr(stripQuizMediaForChecks(stimulus)), false);
-  assert.equal(looksGarbledQuizText(stripQuizMediaForChecks(stimulus)), false);
+  assert.equal(looksBrokenMathOcr(image), true);
+  assert.equal(looksGarbledQuizText(image), true);
   assert.equal(shouldHideQuizOcrStem(listening), false);
   assert.equal(shouldHideMismatchedQuizFigures(listening), false);
   const byWordingOnly = {
@@ -1226,7 +1225,6 @@ test("IELTS listening plan labels keep the map and the prompt; SAT hide gates st
     examFamily: null,
     section: null,
     skill: "Plan labelling",
-    assignmentTitle: "Practice",
   };
   assert.equal(isIeltsListeningQuizItem(byWordingOnly), false);
   assert.equal(looksGarbledQuizText(image), true);
@@ -1311,7 +1309,6 @@ test("SAT /media/ figures and grid-ins match main; IELTS relative plan image sta
   const relativeFigure = "![Figure](/media/sat-bank/pack/t6-m1-q14.png)";
   assert.equal(looksBrokenMathOcr(relativeFigure), true);
   assert.equal(looksGarbledQuizText(relativeFigure), true);
-  assert.equal(looksBrokenMathOcr(stripQuizMediaForChecks(relativeFigure)), false);
 
   const letters = [
     "ninety loaves were sold across the two days",
@@ -1381,4 +1378,49 @@ test("SAT /media/ figures and grid-ins match main; IELTS relative plan image sta
   assert.equal(shouldHideQuizOcrStem(ieltsPlan), false);
   assert.equal(shouldHideMismatchedQuizFigures(ieltsPlan), false);
   assert.equal(isStudentAnswerableQuizQuestion(ieltsPlan), true);
+
+  const ieltsSprPlan = {
+    subject: "IELTS Listening",
+    domain: "IELTS Listening",
+    skill: "Plan labelling",
+    examFamily: "ielts",
+    section: "listening",
+    presentation: "text" as const,
+    questionType: "spr",
+    prompt:
+      "Questions 11–15\nLabel the plan below.\nWrite the correct letter, A–H, next to Questions 11–15.",
+    stimulus:
+      "[[audio:/media/ielts-listening/taito-2026-12-04-part2.mp3|Part 2 recording]]\n\n![Plan of Sedgemoor Pumping Station with locations marked A to H](/media/ielts-listening/taito-2026-12-04-plan.png)\n\n11  Ticket desk",
+    choices: [] as Array<{ id: string; label: string; text: string }>,
+    correctAnswer: "B",
+  };
+  assert.equal(isIeltsListeningQuizItem(ieltsSprPlan), true);
+  assert.equal(isStudentAnswerableQuizQuestion(ieltsSprPlan), true);
+  assert.equal(isStudentUsableServedQuestion(ieltsSprPlan), true);
+  assert.equal(shouldHideQuizOcrStem(ieltsSprPlan), false);
+  assert.equal(shouldHideMismatchedQuizFigures(ieltsSprPlan), false);
+
+  const satInsideIeltsQuiz = {
+    examFamily: "sat" as const,
+    subject: "SAT Math",
+    skill: "Algebra",
+    assignmentTitle: "IELTS Listening",
+    presentation: "text" as const,
+    questionType: "mcq",
+    prompt:
+      "A bakery sold 40 loaves on Monday and 55 loaves on Tuesday. How many loaves were sold in total?",
+    stimulus: relativeFigure,
+    choices: letters,
+  };
+  assert.equal(isIeltsListeningQuizItem(satInsideIeltsQuiz), false);
+  assert.equal(shouldHideQuizOcrStem(satInsideIeltsQuiz), true);
+  assert.equal(shouldHideMismatchedQuizFigures(satInsideIeltsQuiz), true);
+  assert.equal(
+    isIeltsListeningQuizItem({
+      subject: "SAT Math",
+      skill: "Algebra",
+      assignmentTitle: "IELTS Listening",
+    }),
+    false,
+  );
 });

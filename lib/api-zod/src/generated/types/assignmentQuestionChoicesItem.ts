@@ -10,5 +10,6 @@ export type AssignmentQuestionChoicesItem = {
   id: string;
   label: string;
   text: string;
+  /** Optional figure for this choice. A /media path or https URL. */
   image?: string;
 };

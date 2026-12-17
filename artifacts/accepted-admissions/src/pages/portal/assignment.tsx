@@ -524,13 +524,11 @@ function ResultView({ result }: { result: AttemptResult }) {
                                 subject: item.subject,
                                 domain: item.domain,
                                 skill: item.skill,
-                                assignmentTitle: result.assignmentTitle,
                               })}
                               zoomFigures={isIeltsListeningQuizItem({
                                 subject: item.subject,
                                 domain: item.domain,
                                 skill: item.skill,
-                                assignmentTitle: result.assignmentTitle,
                               })}
                               formatMath={formatMath}
                             />
@@ -1762,12 +1760,9 @@ export default function PortalAssignment() {
   const listeningAudio = quizAudioFromText(question.stimulus) ?? quizAudioFromText(question.prompt);
   const part2Listening = listeningSectionKey(listeningAudio?.label) === "part-2";
   const carriedPart2Map = carriedPart2Figure(questions, question);
-  const listeningItem = isIeltsListeningQuizItem({ ...question, assignmentTitle: assignment.title });
-  const hideQuestionStem = shouldHideQuizOcrStem({ ...question, assignmentTitle: assignment.title });
-  const hideQuestionFigures = shouldHideMismatchedQuizFigures({
-    ...question,
-    assignmentTitle: assignment.title,
-  });
+  const listeningItem = isIeltsListeningQuizItem(question);
+  const hideQuestionStem = shouldHideQuizOcrStem(question);
+  const hideQuestionFigures = shouldHideMismatchedQuizFigures(question);
   const recordedHere = Boolean(response.finalAnswer?.trim());
   const revealedHere = isQuestionFeedbackRevealed(response);
 

@@ -142,29 +142,15 @@ const MISSING_OPERATOR_CHOICE =
   /^(?:[A-Za-z]\s+\d+|\d+\s+[A-Za-z])(?:\s*[+\-]\s*(?:\d+|[A-Za-z]))*\s*[=≤≥<>]|[=≤≥<>]\s*\d+\s+[A-Za-z]\s*$/;
 const STEM_CITES_VISUAL =
   /\b(?:in the triangle shown|the triangle shown|the graph shown|the figure shown|the circle shown|in the figure|the graph shows|the line graphed|the line graph|the dot plot|the dat plot|the histogram|note:\s*figures? not drawn|figures? not drawn to scale|the graph models|y-intercept of the (?:graph|line)|the scatterplot|uses data from the (?:graph|table|chart)|from the (?:graph|table|chart)|line of best fit|the graph of the quadratic|vertex of the graph|label the plan|the plan below|label the map|the map below|diagram below|(?:plan|map|diagram) shown)\b/i;
-/**
- * Listening tokens and markdown images are not OCR. Callers that are IELTS
- * Listening may strip them before a local check. looksBrokenMathOcr and
- * looksGarbledQuizText keep the raw text so SAT `![Figure](/media/…)` stays garbled.
- */
-const QUIZ_AUDIO_TOKEN_FOR_CHECKS = /\[\[audio:[^\]]*\]\]/gi;
-const QUIZ_MARKDOWN_IMAGE_FOR_CHECKS = /!\[[^\]]*\]\([^)]*\)/g;
 const LABELED_GEOMETRY = /\btriangles?\s+[A-Z]{3}\b/i;
 const MODULE_BOILERPLATE =
   /^(?:DIRECTIONS|STOP)\b|\bGO ON TO THE NEXT(?:\s+PAGE)?\b|\bTHIS IS THE END OF\b|\bIf you finish before time is called\b|\bUnauthorized copying or reuse\b|\bModule\s+[12](?:\s+(?:Reading|Writing|Math))?\b/;
 const CONTINGENCY_WORD = /\b(?:yes|no|total|male|female|men|women|agree|disagree)\b/i;
 
-/** Drop `[[audio:...]]` and `![...](...)` before OCR and figure-mismatch checks. */
-export function stripQuizMediaForChecks(text: string | null | undefined): string {
-  return (text ?? "")
-    .replace(new RegExp(QUIZ_AUDIO_TOKEN_FOR_CHECKS.source, "gi"), " ")
-    .replace(new RegExp(QUIZ_MARKDOWN_IMAGE_FOR_CHECKS.source, "g"), " ");
-}
-
 /**
- * IELTS Listening, from the exam family / section / subject / domain the quiz
- * already stores. SAT and PSAT never match. Listening items keep their map and
- * their prompts even when a media token would look like broken math OCR.
+ * IELTS Listening from the question itself: exam family, section, subject,
+ * domain, or skill. An assignment title is ignored, so a SAT item inside a
+ * quiz titled "IELTS Listening" stays on the SAT gates.
  */
 export function isIeltsListeningQuizItem(question: {
   subject?: string | null;
@@ -172,18 +158,15 @@ export function isIeltsListeningQuizItem(question: {
   section?: string | null;
   examFamily?: string | null;
   skill?: string | null;
-  assignmentTitle?: string | null;
 }): boolean {
   const family = (question.examFamily ?? "").trim().toLowerCase();
   if (family === "sat" || family === "psat") return false;
+  const identity = `${question.subject ?? ""} ${question.domain ?? ""} ${question.skill ?? ""}`.toLowerCase();
+  if (/\b(?:sat|psat)\b/.test(identity) && !/\bielts\b/.test(identity)) return false;
   const section = (question.section ?? "").trim().toLowerCase();
-  if (family === "ielts" && section.includes("listening")) return true;
-  const haystack = [question.subject, question.domain, question.section, question.skill, question.assignmentTitle]
-    .filter((part) => part && part.trim())
-    .join(" ")
-    .toLowerCase();
-  if (/\b(?:sat|psat)\b/.test(haystack) && !/\bielts\b/.test(haystack)) return false;
-  return /\bielts\b/.test(haystack) && /\blistening\b/.test(haystack);
+  const ielts = family === "ielts" || /\bielts\b/.test(identity);
+  const listening = section.includes("listening") || /\blistening\b/.test(identity);
+  return ielts && listening;
 }
 
 export function stripSatBankFigureComments(text: string | null | undefined): string {
@@ -1028,8 +1011,20 @@ type QuizExamMeta = {
   section?: string | null;
   examFamily?: string | null;
   skill?: string | null;
-  assignmentTitle?: string | null;
 };
+
+/** IELTS Listening short response. A relative `/media/` plan image is not broken math. */
+function isIeltsListeningSprAnswer(question: {
+  prompt?: string | null;
+  choices?: AssignmentQuestion["choices"];
+  questionType?: string | null;
+} & QuizExamMeta): boolean {
+  if (!isIeltsListeningQuizItem(question)) return false;
+  const type = (question.questionType ?? "").trim().toLowerCase();
+  if (type !== "spr" && type !== "student_produced_response" && type !== "free_response") return false;
+  if ((question.prompt?.trim().length ?? 0) < 40) return false;
+  return !hasCompleteLetterChoiceText(question.choices);
+}
 
 /**
  * Hide mangled OCR when a crop is on screen — never stack both.
@@ -1172,8 +1167,9 @@ export function isAuthoredGridInQuestion(
 export function isStudentAnswerableQuizQuestion(
   question: Pick<AssignmentQuestion, "prompt" | "stimulus" | "choices" | "presentation" | "questionType"> & {
     curated?: boolean | null;
-  },
+  } & QuizExamMeta,
 ): boolean {
+  if (isIeltsListeningSprAnswer(question)) return true;
   if (isAuthoredGridInQuestion(question)) return true;
   if (question.curated === true) return shouldShowQuizChoices(question);
   const figurePrimarySalvage =

@@ -24,5 +24,6 @@ export interface AssignmentQuestion {
   correctAnswer?: string;
   explanation?: string;
   presentation?: AssignmentQuestionPresentation;
+  /** Checked transcription. The written stem, figures, and choices are shown as stored. */
   curated?: boolean;
 }

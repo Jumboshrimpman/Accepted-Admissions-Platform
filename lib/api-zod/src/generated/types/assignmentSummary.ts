@@ -21,7 +21,7 @@ export interface AssignmentSummary {
   deadline?: Date | null;
   questionCount: number;
   timeLimitMinutes: number;
-  /** When true, the time limit never expires or auto-submits. */
+  /** When true, the time limit is a guide. The attempt never expires or auto-submits. */
   softTimeLimit?: boolean;
   attemptCount: number;
   maxAttempts: number;
@@ -31,6 +31,9 @@ export interface AssignmentSummary {
   latestAttemptId?: string | null;
   /** @nullable */
   latestAttemptStatus?: AssignmentSummaryLatestAttemptStatus;
-  /** When this student hid the quiz from their active list. @nullable */
+  /**
+     * When this student hid the quiz from their active list. Null when it is still active. Does not change grading.
+     * @nullable
+     */
   studentResolvedAt?: Date | null;
 }

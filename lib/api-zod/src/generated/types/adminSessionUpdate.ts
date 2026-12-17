@@ -37,8 +37,11 @@ export interface AdminSessionUpdate {
      */
   durationMinutes?: number;
   bookingStatus?: AdminSessionUpdateBookingStatus;
-  /** @nullable */
+  /**
+     * https://meet.google.com URL for this session, or null to clear the override.
+     * @nullable
+     */
   meetUrl?: string | null;
-  /** When true, ignore only the tutor's Google free/busy conflict. Defaults to false. */
+  /** When true, ignore only the tutor Google free/busy conflict. Tutor, client, and shared-Meet collisions still block. */
   overrideProviderConflict?: boolean;
 }

@@ -104,6 +104,7 @@ export type DiagnosticQualityInput = {
   examFamily?: string | null;
   subject?: string | null;
   domain?: string | null;
+  skill?: string | null;
   section?: string | null;
   module?: number | null;
   questionNumber?: number | null;
@@ -507,12 +508,21 @@ export function isIeltsStyleQuizSubject(input: {
 export function isIeltsListeningWrittenItem(input: {
   subject?: string | null;
   domain?: string | null;
+  skill?: string | null;
+  section?: string | null;
+  examFamily?: string | null;
   questionType?: string | null;
 }): boolean {
   const type = (input.questionType ?? "").trim().toLowerCase();
-  if (type !== "spr") return false;
-  const haystack = `${input.subject ?? ""} ${input.domain ?? ""}`.toLowerCase();
-  return haystack.includes("ielts") && haystack.includes("listening");
+  if (type !== "spr" && type !== "student_produced_response" && type !== "free_response") return false;
+  const family = (input.examFamily ?? "").trim().toLowerCase();
+  if (family === "sat" || family === "psat") return false;
+  const identity = `${input.subject ?? ""} ${input.domain ?? ""} ${input.skill ?? ""}`.toLowerCase();
+  if (/\b(?:sat|psat)\b/.test(identity) && !/\bielts\b/.test(identity)) return false;
+  const section = (input.section ?? "").trim().toLowerCase();
+  const ielts = family === "ielts" || /\bielts\b/.test(identity);
+  const listening = section.includes("listening") || /\blistening\b/.test(identity);
+  return ielts && listening;
 }
 
 export function isStudentUsableEnglishQuizItem(input: {
@@ -523,6 +533,9 @@ export function isStudentUsableEnglishQuizItem(input: {
   correctAnswer?: string | null;
   subject?: string | null;
   domain?: string | null;
+  skill?: string | null;
+  section?: string | null;
+  examFamily?: string | null;
 }): boolean {
   if ((input.questionType ?? "").trim() === "writing_task") return false;
   const prompt = input.prompt?.trim() ?? "";
@@ -568,6 +581,7 @@ export function quizItemFromServedQuestion(question: {
   section?: string | null;
   subject?: string | null;
   domain?: string | null;
+  skill?: string | null;
   figures?: BankFigureLike[] | null;
 }): DiagnosticQualityInput {
   const choices = Array.isArray(question.choices)
@@ -598,6 +612,7 @@ export function quizItemFromServedQuestion(question: {
     examFamily: question.examFamily,
     subject: question.subject,
     domain: question.domain,
+    skill: question.skill,
     // Keep reading/writing so the English usable gate still matches after SAT rw remap.
     section: ielts ? originalSection || remapped : remapped,
   };
