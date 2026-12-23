@@ -193,7 +193,20 @@ test("authenticated GET /api/public/products lists live SAT prices and omits the
     assert.equal(Number(xavier?.totalPriceCents), 20_000);
     assert.equal(
       products.filter((product) => /^(sat-eunice|sat-xavier)-/.test(product.slug)).length,
-      6,
+      8,
+    );
+    const xavierPackage = products.find((product) => product.slug === "sat-xavier-10");
+    assert.equal(Number(xavierPackage?.durationHours), 10);
+    assert.equal(Number(xavierPackage?.totalPriceCents), 180_000);
+    const hybrid = products.find((product) => product.slug === "sat-complete-xavier-eunice-10");
+    assert.equal(Number(hybrid?.totalPriceCents), 154_800);
+    assert.equal(
+      products.some((product) => product.slug === "sat-complete-xavier-sophia-10"),
+      false,
+    );
+    assert.equal(
+      products.some((product) => product.slug === "sat-custom-10"),
+      false,
     );
     assert.equal(
       products.some((product) => product.slug.startsWith("sat-nika-")),
@@ -219,7 +232,7 @@ test("authenticated GET /api/public/products lists live SAT prices and omits the
   }
 });
 
-test("checkout charges Michelle $130 for Xavier SAT and $200 for everyone else", async (t) => {
+test("checkout charges Michelle and Sophia $200 for Xavier SAT", async (t) => {
   if (!process.env.DATABASE_URL) {
     t.skip("DATABASE_URL is required for SAT checkout coverage");
     return;
@@ -287,6 +300,12 @@ test("checkout charges Michelle $130 for Xavier SAT and $200 for everyone else",
     const sophiaLamasHour = michelleProducts.find((product) => product.slug === "sat-sophia-lamas-60");
     assert.equal(sophiaLamasHour?.name, "SAT 1 hour with Sophia");
     assert.equal(Number(sophiaLamasHour?.totalPriceCents), 18_000);
+    const michelleXavierHour = michelleProducts.find((product) => product.slug === "sat-xavier-60");
+    assert.equal(Number(michelleXavierHour?.totalPriceCents), 20_000);
+    const michelleNikaPackage = michelleProducts.find((product) => product.slug === "sat-nika-10");
+    assert.equal(Number(michelleNikaPackage?.totalPriceCents), 135_000);
+    const michelleXavierPackage = michelleProducts.find((product) => product.slug === "sat-xavier-10");
+    assert.equal(Number(michelleXavierPackage?.totalPriceCents), 180_000);
     assert.equal(products.some((product) => product.slug.startsWith("sat-sophia-lamas-")), false);
     const sophiaNikaCheckout = await fetch(`${sophiaServer.baseUrl}/api/payments/checkout`, {
       method: "POST",
@@ -341,7 +360,7 @@ test("checkout charges Michelle $130 for Xavier SAT and $200 for everyone else",
       })
       .from(paymentsTable)
       .where(inArray(paymentsTable.clientUserId, createdIds));
-    assert.equal(rows.find((row) => row.clientUserId === michelle!.id)?.amountCents, 13_000);
+    assert.equal(rows.find((row) => row.clientUserId === michelle!.id)?.amountCents, 20_000);
     assert.equal(rows.find((row) => row.clientUserId === sophia!.id)?.amountCents, 20_000);
     assert.equal(rows.every((row) => row.productId === xavier.id), true);
     const [storedAfter] = await db

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { after } from "node:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
+// @ts-expect-error Native Node test execution requires the source extension.
+import { remainingCreditHoursForProducts } from "./credit-hours.ts";
 import Stripe from "stripe";
 // @ts-expect-error Native Node test execution requires the source extension.
 import { processStripeWebhook, reconcilePendingStripeCheckouts } from "./payment-service.ts";
@@ -610,6 +612,190 @@ test("async checkout success grants durationHours", async () => {
   }
 });
 
+
+test("hybrid package refund removes the allocated tutor hours", async () => {
+  const db = await loadDb();
+  const suffix = randomUUID().slice(0, 8);
+  const userId = randomUUID();
+  const invoiceId = randomUUID();
+  const paymentId = randomUUID();
+  const hourProducts = await db.db
+    .select({ id: db.satProductsTable.id, slug: db.satProductsTable.slug })
+    .from(db.satProductsTable)
+    .where(inArray(db.satProductsTable.slug, ["sat-xavier-60", "sat-eunice-60"]));
+  const xavierHour = hourProducts.find((product) => product.slug === "sat-xavier-60");
+  const euniceHour = hourProducts.find((product) => product.slug === "sat-eunice-60");
+  assert.ok(xavierHour && euniceHour);
+  const [hybrid] = await db.db
+    .select()
+    .from(db.satProductsTable)
+    .where(eq(db.satProductsTable.slug, "sat-complete-xavier-eunice-10"))
+    .limit(1);
+  assert.ok(hybrid);
+
+  await db.db.insert(db.usersTable).values({
+    id: userId,
+    clerkUserId: `hybrid-refund-${suffix}`,
+    email: `hybrid-refund-${suffix}@example.invalid`,
+    displayName: "Hybrid refund fixture",
+    role: "student",
+  });
+  await db.db.insert(db.invoicesTable).values({
+    id: invoiceId,
+    clientUserId: userId,
+    status: "pending",
+    provider: "stripe_checkout",
+    description: "Hybrid package",
+    clientEmail: `hybrid-refund-${suffix}@example.invalid`,
+    subtotalCents: 154_800,
+    totalCents: 154_800,
+  });
+  await db.db.insert(db.paymentsTable).values({
+    id: paymentId,
+    clientUserId: userId,
+    invoiceId,
+    productId: hybrid.id,
+    amountCents: 154_800,
+    tutorShareCents: 0,
+    platformShareCents: 154_800,
+    status: "pending",
+    method: "stripe_checkout",
+    providerCheckoutSessionId: `cs_hybrid_${suffix}`,
+    auditMetadata: {
+      packageAllocations: [
+        { tutorKey: "xavier", hours: 6, hourSlug: "sat-xavier-60" },
+        { tutorKey: "eunice", hours: 4, hourSlug: "sat-eunice-60" },
+      ],
+    },
+  });
+
+  try {
+    await processStripeWebhook({
+      id: `evt_${paymentId}`,
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: `cs_hybrid_${suffix}`,
+          payment_status: "paid",
+          amount_total: 154_800,
+          metadata: { payment_id: paymentId },
+        },
+      },
+    });
+    const granted = await db.db
+      .select()
+      .from(db.creditLedgerTable)
+      .where(eq(db.creditLedgerTable.clientUserId, userId));
+    assert.equal(remainingCreditHoursForProducts(granted, [xavierHour.id]), 6);
+    assert.equal(remainingCreditHoursForProducts(granted, [euniceHour.id]), 4);
+
+    await processStripeWebhook({
+      id: `evt_refund_${paymentId}`,
+      type: "charge.refunded",
+      data: {
+        object: {
+          id: `ch_hybrid_${suffix}`,
+          amount_refunded: 154_800,
+          metadata: { payment_id: paymentId },
+        },
+      },
+    });
+    const afterRefund = await db.db
+      .select()
+      .from(db.creditLedgerTable)
+      .where(eq(db.creditLedgerTable.clientUserId, userId));
+    assert.equal(remainingCreditHoursForProducts(afterRefund, [xavierHour.id]), 0);
+    assert.equal(remainingCreditHoursForProducts(afterRefund, [euniceHour.id]), 0);
+    const refunds = afterRefund.filter((entry) => entry.entryType === "refund");
+    assert.equal(refunds.length, 2);
+    assert.deepEqual(
+      refunds.map((entry) => entry.fulfillmentKey).sort(),
+      [`refund:${paymentId}:154800:eunice`, `refund:${paymentId}:154800:xavier`],
+    );
+  } finally {
+    await db.db.delete(db.creditLedgerTable).where(eq(db.creditLedgerTable.clientUserId, userId));
+    await db.db
+      .delete(db.stripeWebhookEventsTable)
+      .where(eq(db.stripeWebhookEventsTable.providerEventId, `evt_${paymentId}`));
+    await db.db
+      .delete(db.stripeWebhookEventsTable)
+      .where(eq(db.stripeWebhookEventsTable.providerEventId, `evt_refund_${paymentId}`));
+    await db.db.delete(db.paymentsTable).where(eq(db.paymentsTable.id, paymentId));
+    await db.db.delete(db.invoicesTable).where(eq(db.invoicesTable.id, invoiceId));
+    await db.db.delete(db.usersTable).where(eq(db.usersTable.id, userId));
+  }
+});
+
+test("package purchases without tutor allocations grant no credits", async () => {
+  const db = await loadDb();
+  const suffix = randomUUID().slice(0, 8);
+  const userId = randomUUID();
+  const invoiceId = randomUUID();
+  const paymentId = randomUUID();
+  await db.db.insert(db.usersTable).values({
+    id: userId,
+    clerkUserId: `package-empty-${suffix}`,
+    email: `package-empty-${suffix}@example.invalid`,
+    displayName: "Empty package fixture",
+    role: "student",
+  });
+  const [custom] = await db.db
+    .select()
+    .from(db.satProductsTable)
+    .where(eq(db.satProductsTable.slug, "sat-custom-10"))
+    .limit(1);
+  assert.ok(custom);
+  await db.db.insert(db.invoicesTable).values({
+    id: invoiceId,
+    clientUserId: userId,
+    status: "pending",
+    provider: "stripe_checkout",
+    description: "Custom package",
+    clientEmail: `package-empty-${suffix}@example.invalid`,
+    subtotalCents: 0,
+    totalCents: 0,
+  });
+  await db.db.insert(db.paymentsTable).values({
+    id: paymentId,
+    clientUserId: userId,
+    invoiceId,
+    productId: custom.id,
+    amountCents: 0,
+    tutorShareCents: 0,
+    platformShareCents: 0,
+    status: "pending",
+    method: "stripe_checkout",
+    providerCheckoutSessionId: `cs_custom_${suffix}`,
+    auditMetadata: { packageAllocations: [] },
+  });
+  try {
+    await assert.rejects(
+      () =>
+        processStripeWebhook({
+          id: `evt_${paymentId}`,
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: `cs_custom_${suffix}`,
+              payment_status: "paid",
+              amount_total: 0,
+              metadata: { payment_id: paymentId },
+            },
+          },
+        }),
+      /without tutor allocations/,
+    );
+    assert.equal(await creditHoursFor(db, userId), 0);
+  } finally {
+    await db.db.delete(db.creditLedgerTable).where(eq(db.creditLedgerTable.clientUserId, userId));
+    await db.db
+      .delete(db.stripeWebhookEventsTable)
+      .where(eq(db.stripeWebhookEventsTable.providerEventId, `evt_${paymentId}`));
+    await db.db.delete(db.paymentsTable).where(eq(db.paymentsTable.id, paymentId));
+    await db.db.delete(db.invoicesTable).where(eq(db.invoicesTable.id, invoiceId));
+    await db.db.delete(db.usersTable).where(eq(db.usersTable.id, userId));
+  }
+});
 
 test("unauthorized manual grant is rejected by role gate", async () => {
   // Mirrors ensureRole(["administrator"]) used by POST /admin/credit-adjustments.

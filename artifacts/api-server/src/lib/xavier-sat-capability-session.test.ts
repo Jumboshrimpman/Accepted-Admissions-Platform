@@ -155,7 +155,7 @@ test("fresh boot with profile email xavier.rmz6 does not insert a second profile
       name: "Xavier Morales",
       title: "SAT & Math Tutor",
       photoUrl: "/media/team/xavier-morales.jpg",
-      subjects: ["SAT", "Math"],
+      subjects: ["SAT", "Math", "SAT Math"],
       bookingEligible: true,
       publicApproved: true,
     })

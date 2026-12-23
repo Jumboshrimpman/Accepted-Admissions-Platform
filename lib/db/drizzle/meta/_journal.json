@@ -610,6 +610,34 @@
       "when": 1792889000000,
       "tag": "0093_session_reminder_recipients",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1792890000000,
+      "tag": "0094_sat_packages_and_wise_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1792891000000,
+      "tag": "0095_sat_hybrid_and_custom_packages",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1792892000000,
+      "tag": "0096_wise_order_auto_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1792893000000,
+      "tag": "0097_sat_tutor_specialty_tags",
+      "breakpoints": true
     }
   ]
 }

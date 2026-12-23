@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { BookingCard } from "@/pages/portal/booking-card";
 import { EssayEditingOffer, EssayRequestsPanel, isEssayProductSlug } from "@/components/essay-editing-panel";
 import { portalCheckoutCopy } from "@/lib/consulting-tutor-display";
+import { satTutorSpecialtyTags } from "@/lib/sat-tutor-tags";
 import {
   PORTAL_BEGIN_RESCHEDULE_EVENT,
   PORTAL_BOOKING_SECTION_ID,
@@ -58,6 +59,87 @@ type Product = {
   effectiveHourlyRateCents: number;
 };
 
+type WiseCheckoutResult = {
+  orderId: string;
+  referenceCode: string;
+  amountCents: number;
+  durationHours: number;
+  productName: string;
+  instructions: string;
+  payeeEmail: string;
+};
+
+const SAT_TUTOR_SLUG = /^sat-(eunice|victoria|xavier|nika|sophia-lamas)-(60|90|120|10)$/;
+const SAT_HYBRID_SLUG = /^sat-complete-/;
+
+type PackageAllocation = { tutorKey: string; hours: number };
+
+function bundleHourlyCents(hourlyCents: number): number {
+  return Math.round(hourlyCents * 0.9);
+}
+
+function customPackageQuote(
+  products: Product[],
+  allocations: PackageAllocation[],
+): { regularPriceCents: number; packagePriceCents: number; savingsCents: number } | null {
+  if (allocations.length !== 2) return null;
+  let regularPriceCents = 0;
+  let packagePriceCents = 0;
+  for (const allocation of allocations) {
+    const hour = products.find((product) => product.slug === `sat-${allocation.tutorKey}-60`);
+    if (!hour || !Number.isInteger(allocation.hours) || allocation.hours <= 0) return null;
+    regularPriceCents += hour.effectiveHourlyRateCents * allocation.hours;
+    packagePriceCents += bundleHourlyCents(hour.effectiveHourlyRateCents) * allocation.hours;
+  }
+  if (allocations[0]!.hours + allocations[1]!.hours !== 10) return null;
+  if (allocations[0]!.tutorKey === allocations[1]!.tutorKey) return null;
+  return {
+    regularPriceCents,
+    packagePriceCents,
+    savingsCents: regularPriceCents - packagePriceCents,
+  };
+}
+
+function satTutorKeyFromSlug(slug: string): string | null {
+  return slug.match(SAT_TUTOR_SLUG)?.[1] ?? null;
+}
+
+function satOfferKind(product: Product): "single" | "package" | "length" {
+  if (product.durationHours === 10 || product.slug.endsWith("-10")) return "package";
+  if (product.durationHours === 1 || product.slug.endsWith("-60")) return "single";
+  return "length";
+}
+
+function SpecialtyTags({ tutorKey, testId }: { tutorKey: string; testId: string }) {
+  const tags = satTutorSpecialtyTags(tutorKey);
+  if (tags.length === 0) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-1.5" data-testid={testId}>
+      {tags.map((tag) => (
+        <Badge key={tag} variant="outline" className="rounded-full text-xs">
+          {tag}
+        </Badge>
+      ))}
+    </div>
+  );
+}
+
+function satOfferTitle(product: Product): string {
+  if (!satTutorKeyFromSlug(product.slug)) return portalCheckoutCopy(product.name);
+  const kind = satOfferKind(product);
+  if (kind === "package") return "10-Session Package (Save 10%)";
+  if (kind === "single") return "Single Session";
+  return portalCheckoutCopy(product.name);
+}
+
+function formatUsd(cents: number): string {
+  return (cents / 100).toLocaleString(undefined, {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 0,
+  });
+}
+
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
 
 function apiPath(path: string): string {
@@ -80,6 +162,14 @@ export default function PortalSat() {
   const [productError, setProductError] = useState(false);
   const [checkoutProductId, setCheckoutProductId] = useState("");
   const [checkoutMessage, setCheckoutMessage] = useState("");
+  const [wiseBusyProductId, setWiseBusyProductId] = useState("");
+  const [wiseOrder, setWiseOrder] = useState<WiseCheckoutResult | null>(null);
+  const [wiseCheckMessage, setWiseCheckMessage] = useState("");
+  const [wiseChecking, setWiseChecking] = useState(false);
+  const [customTutorOne, setCustomTutorOne] = useState("");
+  const [customTutorTwo, setCustomTutorTwo] = useState("");
+  const [customHoursOne, setCustomHoursOne] = useState("6");
+  const [customHoursTwo, setCustomHoursTwo] = useState("4");
   const [awaitingWebhook, setAwaitingWebhook] = useState(false);
   const [showPaymentCanceled, setShowPaymentCanceled] = useState(false);
   const [baselineHours, setBaselineHours] = useState<number | null>(null);
@@ -331,6 +421,7 @@ export default function PortalSat() {
 
   const startCheckout = (productId: string) => {
     setCheckoutMessage("");
+    setWiseOrder(null);
     if (!canCheckout) {
       setCheckoutMessage("Student checkout is available only on provisioned self-serve accounts.");
       return;
@@ -349,6 +440,87 @@ export default function PortalSat() {
         },
       },
     );
+  };
+
+  const startCustomStripeCheckout = async (allocations: PackageAllocation[]) => {
+    setCheckoutMessage("");
+    setWiseOrder(null);
+    if (!canCheckout) {
+      setCheckoutMessage("Student checkout is available only on provisioned self-serve accounts.");
+      return;
+    }
+    setCheckoutProductId("custom-package");
+    try {
+      const response = await fetch(apiPath("/api/payments/checkout"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ customPackage: { allocations } }),
+      });
+      const body = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!response.ok || !body.url) {
+        throw new Error(body.error ?? "Secure Checkout is temporarily unavailable.");
+      }
+      window.location.assign(body.url);
+    } catch (error) {
+      setCheckoutMessage(error instanceof Error ? error.message : "Secure Checkout is temporarily unavailable.");
+      setCheckoutProductId("");
+    }
+  };
+
+  const startWiseCheckout = async (
+    productId: string,
+    customPackage?: { allocations: PackageAllocation[] },
+  ) => {
+    setCheckoutMessage("");
+    if (!canCheckout) {
+      setCheckoutMessage("Student checkout is available only on provisioned self-serve accounts.");
+      return;
+    }
+    setWiseBusyProductId(productId);
+    try {
+      const response = await fetch(apiPath("/api/payments/wise-checkout"), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(customPackage ? { customPackage } : { productId }),
+      });
+      const body = (await response.json().catch(() => ({}))) as WiseCheckoutResult & { error?: string };
+      if (!response.ok) {
+        throw new Error(body.error ?? "Wise checkout is temporarily unavailable.");
+      }
+      setWiseOrder(body);
+      setWiseCheckMessage("");
+    } catch (error) {
+      setCheckoutMessage(error instanceof Error ? error.message : "Wise checkout is temporarily unavailable.");
+    } finally {
+      setWiseBusyProductId("");
+    }
+  };
+
+  const checkWisePayment = async () => {
+    if (!wiseOrder) return;
+    setWiseChecking(true);
+    setWiseCheckMessage("");
+    try {
+      const response = await fetch(apiPath(`/api/payments/wise-orders/${wiseOrder.orderId}/check`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const body = (await response.json().catch(() => ({}))) as { status?: string; error?: string };
+      if (!response.ok) {
+        throw new Error(body.error ?? "Wise payment status is temporarily unavailable.");
+      }
+      if (body.status === "paid") {
+        setWiseCheckMessage("Payment confirmed. Tutoring credits are now on your account.");
+        queryClient.invalidateQueries({ queryKey: getGetDashboardQueryKey() });
+      } else {
+        setWiseCheckMessage("Payment is still pending. Credits appear after the Wise transfer clears.");
+      }
+    } catch (error) {
+      setWiseCheckMessage(error instanceof Error ? error.message : "Wise payment status is temporarily unavailable.");
+    } finally {
+      setWiseChecking(false);
+    }
   };
 
   return (
@@ -532,10 +704,15 @@ export default function PortalSat() {
               <CardDescription>
                 {collegeConsulting
                   ? "Card details stay on Stripe Checkout."
-                  : "Prices are on each offer. Card details stay on Stripe Checkout."}
+                  : "Choose a single session or a 10-session package for each tutor. Card details stay on Stripe Checkout. Wise payments add credits after they clear."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              {!collegeConsulting ? (
+                <p className="text-sm text-muted-foreground" data-testid="portal-sat-rate-note">
+                  Standard 2027 rates apply to new purchases — save 10% with a 10-session package.
+                </p>
+              ) : null}
               <p className="text-sm text-muted-foreground">
                 Remaining credits:{" "}
                 <span className="font-semibold text-foreground">{remainingHours}</span>
@@ -553,36 +730,309 @@ export default function PortalSat() {
                     : "SAT offers are temporarily unavailable."}
                 </p>
               ) : null}
-              <div className="grid gap-3 md:grid-cols-2">
-                {products.filter((product) => !isEssayProductSlug(product.slug)).map((product) => {
-                  const credits = formatPrepaidCreditCount(product.durationHours);
-                  const price = (product.totalPriceCents / 100).toLocaleString(undefined, {
-                    style: "currency",
-                    currency: "USD",
-                    maximumFractionDigits: 0,
-                  });
-                  return (
-                    <div key={product.id} className="rounded-xl border p-4" data-testid={`portal-sat-offer-${product.id}`}>
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="font-semibold">{portalCheckoutCopy(product.name)}</p>
-                        <Badge variant="secondary">{credits} credit{credits === "1" ? "" : "s"}</Badge>
+              {wiseOrder ? (
+                <div
+                  className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"
+                  data-testid="portal-sat-wise-instructions"
+                  role="status"
+                >
+                  <p className="font-semibold">Pay with Wise</p>
+                  <p className="mt-2">{wiseOrder.instructions}</p>
+                  <p className="mt-2">
+                    Order reference: <span className="font-semibold">{wiseOrder.referenceCode}</span>
+                  </p>
+                  <p className="mt-1">
+                    Pay {formatUsd(wiseOrder.amountCents)} to {wiseOrder.payeeEmail} and include this reference.
+                    Tutoring credits will be added to your portal as soon as payment clears.
+                  </p>
+                  <Button
+                    className="mt-3"
+                    variant="outline"
+                    disabled={wiseChecking}
+                    data-testid="button-portal-sat-wise-check"
+                    onClick={() => {
+                      void checkWisePayment();
+                    }}
+                  >
+                    Check Payment Status
+                  </Button>
+                  {wiseCheckMessage ? (
+                    <p className="mt-2" data-testid="portal-sat-wise-check-message">
+                      {wiseCheckMessage}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+              {collegeConsulting ? (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {products.filter((product) => !isEssayProductSlug(product.slug)).map((product) => {
+                    const credits = formatPrepaidCreditCount(product.durationHours);
+                    return (
+                      <div key={product.id} className="rounded-xl border p-4" data-testid={`portal-sat-offer-${product.id}`}>
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="font-semibold">{portalCheckoutCopy(product.name)}</p>
+                          <Badge variant="secondary">{credits} credit{credits === "1" ? "" : "s"}</Badge>
+                        </div>
+                        <p className="mt-2 text-sm text-muted-foreground">{portalCheckoutCopy(product.description)}</p>
+                        <p className="mt-3 font-display text-3xl">{formatUsd(product.totalPriceCents)}</p>
+                        <Button
+                          className="mt-4 w-full"
+                          data-testid={`button-portal-sat-checkout-${product.id}`}
+                          disabled={checkout.isPending}
+                          onClick={() => startCheckout(product.id)}
+                        >
+                          {checkout.isPending && checkoutProductId === product.id
+                            ? "Opening secure Checkout…"
+                            : "Continue to secure checkout"}
+                        </Button>
                       </div>
-                      <p className="mt-2 text-sm text-muted-foreground">{portalCheckoutCopy(product.description)}</p>
-                      <p className="mt-3 font-display text-3xl">{price}</p>
-                      <Button
-                        className="mt-4 w-full"
-                        data-testid={`button-portal-sat-checkout-${product.id}`}
-                        disabled={checkout.isPending}
-                        onClick={() => startCheckout(product.id)}
-                      >
-                        {checkout.isPending && checkoutProductId === product.id
-                          ? "Opening secure Checkout…"
-                          : "Continue to secure checkout"}
-                      </Button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  {products.filter((product) => SAT_HYBRID_SLUG.test(product.slug)).length > 0 ? (
+                    <div className="space-y-3" data-testid="portal-sat-hybrid-packages">
+                      <h3 className="font-semibold">Complete SAT hybrid packages</h3>
+                      <div className="grid gap-3 md:grid-cols-2">
+                        {products
+                          .filter((product) => SAT_HYBRID_SLUG.test(product.slug))
+                          .map((product) => (
+                            <div key={product.id} className="rounded-xl border p-4" data-testid={`portal-sat-offer-${product.id}`}>
+                              <p className="font-semibold">{product.name}</p>
+                              <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`portal-sat-hybrid-tags-${product.id}`}>
+                                {(product.slug.includes("eunice")
+                                  ? ["xavier", "eunice"]
+                                  : ["xavier", "sophia-lamas"]
+                                ).flatMap((tutorKey) =>
+                                  satTutorSpecialtyTags(tutorKey).map((tag) => (
+                                    <Badge key={`${tutorKey}-${tag}`} variant="outline" className="rounded-full text-xs">
+                                      {tag}
+                                    </Badge>
+                                  )),
+                                )}
+                              </div>
+                              <p className="mt-2 text-sm text-muted-foreground">{product.description}</p>
+                              <p className="mt-3 font-display text-3xl">{formatUsd(product.totalPriceCents)}</p>
+                              <p className="mt-1 text-sm text-muted-foreground">
+                                Regular {formatUsd((product as Product & { regularPriceCents?: number }).regularPriceCents ?? product.totalPriceCents)}
+                                {" · "}save {formatUsd((product as Product & { savingsCents?: number }).savingsCents ?? 0)} with 10% off
+                              </p>
+                              <div className="mt-4 grid gap-2">
+                                <Button
+                                  className="w-full"
+                                  data-testid={`button-portal-sat-checkout-${product.id}`}
+                                  disabled={checkout.isPending || Boolean(wiseBusyProductId)}
+                                  onClick={() => startCheckout(product.id)}
+                                >
+                                  {checkout.isPending && checkoutProductId === product.id
+                                    ? "Opening secure Checkout…"
+                                    : "Pay by Card (Stripe)"}
+                                </Button>
+                                <Button
+                                  className="w-full"
+                                  variant="outline"
+                                  data-testid={`button-portal-sat-wise-${product.id}`}
+                                  disabled={checkout.isPending || Boolean(wiseBusyProductId)}
+                                  onClick={() => void startWiseCheckout(product.id)}
+                                >
+                                  {wiseBusyProductId === product.id ? "Creating Wise order…" : "Pay with Wise"}
+                                </Button>
+                              </div>
+                            </div>
+                          ))}
+                      </div>
                     </div>
-                  );
-                })}
-              </div>
+                  ) : null}
+                  {(() => {
+                    const tutorChoices = products
+                      .filter((product) => product.slug.endsWith("-60") && satTutorKeyFromSlug(product.slug))
+                      .map((product) => ({
+                        key: satTutorKeyFromSlug(product.slug)!,
+                        label: product.name.replace(/^SAT .* with /, ""),
+                        hourlyCents: product.effectiveHourlyRateCents,
+                      }));
+                    if (tutorChoices.length < 2) return null;
+                    const tutorOne = customTutorOne || tutorChoices[0]!.key;
+                    const tutorTwo = customTutorTwo || tutorChoices[1]!.key;
+                    const allocations = [
+                      { tutorKey: tutorOne, hours: Number(customHoursOne) },
+                      { tutorKey: tutorTwo, hours: Number(customHoursTwo) },
+                    ];
+                    const quote = customPackageQuote(products, allocations);
+                    return (
+                      <div className="space-y-3 rounded-xl border p-4" data-testid="portal-sat-custom-package">
+                        <h3 className="font-semibold">Customize your package</h3>
+                        <p className="text-sm text-muted-foreground">
+                          Working with multiple tutors? Choose how many sessions you'd like with each tutor.
+                        </p>
+                        <div className="grid gap-3 md:grid-cols-2">
+                          <SpecialtyTags tutorKey={tutorOne} testId="portal-sat-custom-tags-one" />
+                          <SpecialtyTags tutorKey={tutorTwo} testId="portal-sat-custom-tags-two" />
+                          <label className="text-sm font-medium">
+                            Tutor 1
+                            <select
+                              className="mt-2 h-10 w-full rounded-md border bg-background px-3"
+                              value={tutorOne}
+                              data-testid="select-custom-tutor-one"
+                              onChange={(event) => setCustomTutorOne(event.target.value)}
+                            >
+                              {tutorChoices.map((tutor) => (
+                                <option key={tutor.key} value={tutor.key}>
+                                  {satTutorSpecialtyTags(tutor.key).length > 0
+                                    ? `${tutor.label} · ${satTutorSpecialtyTags(tutor.key).join(" · ")}`
+                                    : tutor.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="text-sm font-medium">
+                            Sessions with tutor 1
+                            <input
+                              className="mt-2 h-10 w-full rounded-md border bg-background px-3"
+                              type="number"
+                              min={1}
+                              max={9}
+                              value={customHoursOne}
+                              data-testid="input-custom-hours-one"
+                              onChange={(event) => setCustomHoursOne(event.target.value)}
+                            />
+                          </label>
+                          <label className="text-sm font-medium">
+                            Tutor 2
+                            <select
+                              className="mt-2 h-10 w-full rounded-md border bg-background px-3"
+                              value={tutorTwo}
+                              data-testid="select-custom-tutor-two"
+                              onChange={(event) => setCustomTutorTwo(event.target.value)}
+                            >
+                              {tutorChoices.map((tutor) => (
+                                <option key={tutor.key} value={tutor.key}>
+                                  {satTutorSpecialtyTags(tutor.key).length > 0
+                                    ? `${tutor.label} · ${satTutorSpecialtyTags(tutor.key).join(" · ")}`
+                                    : tutor.label}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="text-sm font-medium">
+                            Sessions with tutor 2
+                            <input
+                              className="mt-2 h-10 w-full rounded-md border bg-background px-3"
+                              type="number"
+                              min={1}
+                              max={9}
+                              value={customHoursTwo}
+                              data-testid="input-custom-hours-two"
+                              onChange={(event) => setCustomHoursTwo(event.target.value)}
+                            />
+                          </label>
+                        </div>
+                        {quote ? (
+                          <div className="text-sm" data-testid="portal-sat-custom-quote">
+                            <p>Regular price: {formatUsd(quote.regularPriceCents)}</p>
+                            <p>Package discount (10%): −{formatUsd(quote.savingsCents)}</p>
+                            <p className="font-semibold">Total: {formatUsd(quote.packagePriceCents)}</p>
+                          </div>
+                        ) : (
+                          <p className="text-sm text-destructive">Choose two different tutors and 10 sessions total.</p>
+                        )}
+                        <div className="grid gap-2 md:grid-cols-2">
+                          <Button
+                            disabled={!quote || checkoutProductId === "custom-package" || Boolean(wiseBusyProductId)}
+                            data-testid="button-custom-package-stripe"
+                            onClick={() => quote && void startCustomStripeCheckout(allocations)}
+                          >
+                            Pay by Card (Stripe)
+                          </Button>
+                          <Button
+                            variant="outline"
+                            disabled={!quote || Boolean(wiseBusyProductId)}
+                            data-testid="button-custom-package-wise"
+                            onClick={() => quote && void startWiseCheckout("custom-package", { allocations })}
+                          >
+                            Pay with Wise
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                  {Array.from(
+                    products
+                      .filter((product) => !isEssayProductSlug(product.slug) && !SAT_HYBRID_SLUG.test(product.slug))
+                      .reduce((groups, product) => {
+                        const key = satTutorKeyFromSlug(product.slug) ?? product.slug;
+                        const current = groups.get(key) ?? [];
+                        current.push(product);
+                        groups.set(key, current);
+                        return groups;
+                      }, new Map<string, Product[]>()),
+                  ).map(([groupKey, groupProducts]) => {
+                    const sorted = [...groupProducts].sort((left, right) => left.durationHours - right.durationHours);
+                    const tutorLabel = satTutorKeyFromSlug(sorted[0]?.slug ?? "")
+                      ? sorted[0]!.name.replace(/^SAT .* with /, "")
+                      : null;
+                    return (
+                      <div key={groupKey} className="space-y-3" data-testid={`portal-sat-tutor-${groupKey}`}>
+                        {tutorLabel ? <h3 className="font-semibold">{tutorLabel}</h3> : null}
+                        {satTutorKeyFromSlug(sorted[0]?.slug ?? "") ? (
+                          <SpecialtyTags
+                            tutorKey={satTutorKeyFromSlug(sorted[0]?.slug ?? "")!}
+                            testId={`portal-sat-tutor-tags-${groupKey}`}
+                          />
+                        ) : null}
+                        <div className="grid gap-3 md:grid-cols-2">
+                          {sorted.map((product) => {
+                            const credits = formatPrepaidCreditCount(product.durationHours);
+                            const kind = satOfferKind(product);
+                            const tutorKey = satTutorKeyFromSlug(product.slug);
+                            return (
+                              <div key={product.id} className="rounded-xl border p-4" data-testid={`portal-sat-offer-${product.id}`}>
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className="font-semibold">{satOfferTitle(product)}</p>
+                                  <Badge variant="secondary">{credits} credit{credits === "1" ? "" : "s"}</Badge>
+                                </div>
+                                {tutorKey ? (
+                                  <SpecialtyTags tutorKey={tutorKey} testId={`portal-sat-offer-tags-${product.id}`} />
+                                ) : null}
+                                <p className="mt-1 text-sm text-muted-foreground">{portalCheckoutCopy(product.name)}</p>
+                                <p className="mt-2 text-sm text-muted-foreground">{portalCheckoutCopy(product.description)}</p>
+                                <p className="mt-3 font-display text-3xl">{formatUsd(product.totalPriceCents)}</p>
+                                {kind === "package" ? (
+                                  <p className="mt-1 text-sm text-muted-foreground">
+                                    {formatUsd(product.effectiveHourlyRateCents)}/hr · {formatUsd(product.totalPriceCents)} for 10 hours
+                                  </p>
+                                ) : null}
+                                <div className="mt-4 grid gap-2">
+                                  <Button
+                                    className="w-full"
+                                    data-testid={`button-portal-sat-checkout-${product.id}`}
+                                    disabled={checkout.isPending || Boolean(wiseBusyProductId)}
+                                    onClick={() => startCheckout(product.id)}
+                                  >
+                                    {checkout.isPending && checkoutProductId === product.id
+                                      ? "Opening secure Checkout…"
+                                      : "Pay by Card (Stripe)"}
+                                  </Button>
+                                  <Button
+                                    className="w-full"
+                                    variant="outline"
+                                    data-testid={`button-portal-sat-wise-${product.id}`}
+                                    disabled={checkout.isPending || Boolean(wiseBusyProductId)}
+                                    onClick={() => void startWiseCheckout(product.id)}
+                                  >
+                                    {wiseBusyProductId === product.id ? "Creating Wise order…" : "Pay with Wise"}
+                                  </Button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               {checkoutMessage ? (
                 <p className="text-sm text-destructive" role="alert">{checkoutMessage}</p>
               ) : null}

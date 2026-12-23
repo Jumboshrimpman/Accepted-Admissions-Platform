@@ -12,6 +12,7 @@ import {
 import { processStripeWebhook } from "./lib/payment-service";
 import { constructVerifiedStripeEvent } from "./lib/stripe-client";
 import { PRODUCTION_STRIPE_WEBHOOK_PATH } from "./lib/stripe-webhook-url";
+import { handleWiseWebhook, WISE_WEBHOOK_PATH } from "./lib/wise-verification";
 
 const app: Express = express();
 
@@ -64,6 +65,27 @@ app.post(
     } catch (error) {
       req.log?.warn({ err: error }, "Stripe webhook rejected or failed");
       res.status(400).json({ error: "Stripe webhook could not be verified" });
+    }
+  },
+);
+app.post(
+  WISE_WEBHOOK_PATH,
+  express.raw({ type: "application/json" }),
+  async (req, res): Promise<void> => {
+    if (!Buffer.isBuffer(req.body)) {
+      res.status(401).json({ error: "Invalid Wise webhook signature" });
+      return;
+    }
+    try {
+      const result = await handleWiseWebhook({
+        rawBody: req.body,
+        signatureHeader: req.header("x-signature-sha256") ?? undefined,
+        testNotification: String(req.header("x-test-notification") ?? "").toLowerCase() === "true",
+      });
+      res.status(result.status).json(result.body);
+    } catch (error) {
+      req.log?.warn({ err: error }, "Wise webhook processing failed");
+      res.status(500).json({ error: "Wise webhook could not be processed" });
     }
   },
 );

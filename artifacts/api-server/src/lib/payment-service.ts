@@ -461,7 +461,7 @@ export async function ensureStripePrice(product: typeof satProductsTable.$inferS
 
 /**
  * Catalog checkouts reuse the stored Stripe Price. A per-client override, such
- * as Michelle's $130 Xavier hour, sends price_data and does not replace that Price.
+ * as Michelle's $150 Nika hour, sends price_data and does not replace that Price.
  */
 export function checkoutLineItemFields(args: {
   catalogPriceCents: number;
@@ -513,6 +513,7 @@ export async function createCheckoutSession(args: {
   unitAmountCents?: number;
   /** Unix seconds. Direct-checkout holds use the same instant. */
   expiresAtUnix?: number;
+  extraMetadata?: Record<string, string>;
 }): Promise<{ id: string; url: string; paymentIntentId?: string; expiresAt?: number }> {
   if (process.env.STRIPE_CHECKOUT_TEST_DOUBLE === "1") {
     return {
@@ -550,6 +551,9 @@ export async function createCheckoutSession(args: {
       "metadata[invoice_id]": args.invoiceId,
       "metadata[product_id]": args.product.id,
       "metadata[client_user_id]": args.user.id,
+      ...Object.fromEntries(
+        Object.entries(args.extraMetadata ?? {}).map(([key, value]) => [`metadata[${key}]`, value]),
+      ),
       client_reference_id: args.paymentId,
       ...checkoutPaymentIntentReceiptFields({
         paymentId: args.paymentId,
@@ -750,9 +754,14 @@ async function fulfillPaidPaymentInTx(
     hours = credit.hours;
     inserted = credit.inserted;
   } else if (paymentRequiresCatalogProduct(payment)) {
+    const catalog = await tx
+      .select({ id: satProductsTable.id, slug: satProductsTable.slug })
+      .from(satProductsTable);
+    const { fulfillmentAllocationsFromMetadata } = await import("./sat-packages.ts");
     const credit = await grantPaidPurchaseCredits(tx, {
       payment,
       product: args.product,
+      allocations: fulfillmentAllocationsFromMetadata(payment.auditMetadata, catalog),
     });
     hours = credit.hours;
     inserted = credit.inserted;
@@ -979,34 +988,64 @@ export async function processStripeWebhook(event: {
           amountCents: payment.amountCents,
         });
         if (!essayRefund || essayRefund.hours > 0) {
-          let refundProductId = product.id;
-          let refundHours = (product.durationHours * delta) / payment.amountCents;
-          if (essayRefund && essayRefund.creditSlug) {
-            const [creditProduct] = await tx
-              .select({ id: satProductsTable.id })
-              .from(satProductsTable)
-              .where(eq(satProductsTable.slug, essayRefund.creditSlug))
-              .limit(1);
-            if (!creditProduct) {
-              throw new Error(`Essay refund cannot find ${essayRefund.creditSlug}.`);
-            }
-            refundProductId = creditProduct.id;
-            refundHours = essayRefund.hours;
-          }
           const referenceId = `${payment.id}:${refundedTotal}`;
-          await tx
-            .insert(creditLedgerTable)
-            .values({
-              clientUserId: payment.clientUserId,
-              productId: refundProductId,
-              entryType: "refund",
-              hours: refundHours,
-              referenceType: "refund",
-              referenceId,
-              fulfillmentKey: `refund:${referenceId}`,
-              note: "Credit removed after Stripe refund",
-            })
-            .onConflictDoNothing({ target: creditLedgerTable.fulfillmentKey });
+          const { fulfillmentAllocationsFromMetadata, isSatPackageCheckoutSlug } = await import(
+            "./sat-packages.ts"
+          );
+          if (isSatPackageCheckoutSlug(product.slug)) {
+            const catalog = await tx
+              .select({ id: satProductsTable.id, slug: satProductsTable.slug })
+              .from(satProductsTable);
+            const allocations = fulfillmentAllocationsFromMetadata(payment.auditMetadata, catalog);
+            if (allocations.length === 0) {
+              throw new Error(
+                `Package refund for payment ${payment.id} is missing tutor allocations. Credits were not removed.`,
+              );
+            }
+            for (const allocation of allocations) {
+              await tx
+                .insert(creditLedgerTable)
+                .values({
+                  clientUserId: payment.clientUserId,
+                  productId: allocation.productId,
+                  entryType: "refund",
+                  hours: (allocation.hours * delta) / payment.amountCents,
+                  referenceType: "refund",
+                  referenceId,
+                  fulfillmentKey: `refund:${referenceId}:${allocation.tutorKey}`,
+                  note: "Credit removed after Stripe refund",
+                })
+                .onConflictDoNothing({ target: creditLedgerTable.fulfillmentKey });
+            }
+          } else {
+            let refundProductId = product.id;
+            let refundHours = (product.durationHours * delta) / payment.amountCents;
+            if (essayRefund && essayRefund.creditSlug) {
+              const [creditProduct] = await tx
+                .select({ id: satProductsTable.id })
+                .from(satProductsTable)
+                .where(eq(satProductsTable.slug, essayRefund.creditSlug))
+                .limit(1);
+              if (!creditProduct) {
+                throw new Error(`Essay refund cannot find ${essayRefund.creditSlug}.`);
+              }
+              refundProductId = creditProduct.id;
+              refundHours = essayRefund.hours;
+            }
+            await tx
+              .insert(creditLedgerTable)
+              .values({
+                clientUserId: payment.clientUserId,
+                productId: refundProductId,
+                entryType: "refund",
+                hours: refundHours,
+                referenceType: "refund",
+                referenceId,
+                fulfillmentKey: `refund:${referenceId}`,
+                note: "Credit removed after Stripe refund",
+              })
+              .onConflictDoNothing({ target: creditLedgerTable.fulfillmentKey });
+          }
         }
       }
       if (["paid", "refunded", "partially_refunded"].includes(payment.status)) {

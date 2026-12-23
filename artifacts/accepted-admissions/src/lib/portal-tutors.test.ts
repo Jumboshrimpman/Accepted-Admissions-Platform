@@ -12,8 +12,8 @@ test("twelve-session clients always list Eunice for SAT and Nika for English", (
   assert.deepEqual(
     tutors.map((tutor) => [tutor.name, tutor.specialty]),
     [
-      ["Eunice Chon", "SAT"],
-      ["Nika Raiffe", "English"],
+      ["Eunice Chon", "SAT English · English Learning"],
+      ["Nika Raiffe", "SAT English · English Learning"],
     ],
   );
 });
@@ -49,8 +49,8 @@ test("dedupes Eunice and Nika when course and session tutor ids differ", () => {
   assert.deepEqual(
     tutors.map((tutor) => [tutor.name, tutor.specialty]),
     [
-      ["Eunice Chon", "SAT"],
-      ["Nika Raiffe", "English"],
+      ["Eunice Chon", "SAT English · English Learning"],
+      ["Nika Raiffe", "SAT English · English Learning"],
     ],
   );
 });
@@ -90,9 +90,9 @@ test("dedupes the same tutor by email or first name, including Xavier", () => {
   assert.deepEqual(
     tutors.map((tutor) => [tutor.name, tutor.specialty]),
     [
-      ["Eunice Chon", "SAT"],
-      ["Nika Raiffe", "English"],
-      ["Xavier Morales", "SAT"],
+      ["Eunice Chon", "SAT English · English Learning"],
+      ["Nika Raiffe", "SAT English · English Learning"],
+      ["Xavier Morales", "SAT Math"],
     ],
   );
 });
@@ -116,8 +116,8 @@ test("merges course and session tutors and maps IELTS to English", () => {
   assert.deepEqual(
     tutors.map((tutor) => [tutor.name, tutor.specialty]),
     [
-      ["Eunice Chon", "Tutor"],
-      ["Nika Raiffe", "English"],
+      ["Eunice Chon", "SAT English · English Learning"],
+      ["Nika Raiffe", "SAT English · English Learning"],
     ],
   );
 });
