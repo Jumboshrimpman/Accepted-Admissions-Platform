@@ -6,7 +6,6 @@
 
 import { createVerify } from "node:crypto";
 import { logger } from "./logger.ts";
-// @ts-expect-error Node's strip-types test runner resolves the source extension directly.
 import {
   WiseOrderError,
   findWiseOrderIdByTransactionId,
@@ -17,6 +16,8 @@ import {
 
 export const WISE_WEBHOOK_PATH = "/api/webhooks/wise";
 export const WISE_RECONCILE_INTERVAL_MS = 60_000;
+export const WISE_CLIENT_CHECK_COOLDOWN_MS = 15_000;
+export const WISE_API_TIMEOUT_MS = 15_000;
 
 const COMPLETED_STATUSES = new Set([
   "completed",
@@ -85,8 +86,8 @@ export function verifyWiseWebhookSignature(
 
 export function amountToCents(value: unknown): number | null {
   const amount = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(amount)) return null;
-  return Math.round(Math.abs(amount) * 100);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  return Math.round(amount * 100);
 }
 
 export function referenceCodeMatches(haystack: string, referenceCode: string): boolean {
@@ -140,13 +141,11 @@ export function wiseCreditFromWebhookPayload(payload: unknown): WiseCreditTransa
   const data = asRecord(root?.data) ?? root;
   if (!data) return null;
   const eventType = textField(root?.event_type).toLowerCase();
-  const transactionType = textField(data.transaction_type || data.type).toLowerCase();
-  if (eventType === "balances#update" && transactionType && transactionType !== "credit") {
-    return null;
-  }
-  if (eventType && eventType !== "balances#credit" && eventType !== "balances#update") {
-    return null;
-  }
+  const transactionType = textField(data.transaction_type).toLowerCase();
+  const isCreditEvent =
+    eventType === "balances#credit" ||
+    (eventType === "balances#update" && transactionType === "credit");
+  if (!isCreditEvent) return null;
   if (transactionType && transactionType !== "credit") return null;
 
   const amountCents = amountToCents(data.amount);
@@ -197,10 +196,11 @@ export function wiseCreditFromStatementTransaction(raw: unknown): WiseCreditTran
   const amountCents = amountToCents(amount?.value ?? row.amount);
   const currency = textField(amount?.currency || row.currency).toUpperCase();
   const id = textField(row.referenceNumber || row.id);
-  if (amountCents == null || !currency || !id) return null;
+  const type = textField(row.type).toUpperCase();
+  if (amountCents == null || !currency || !id || !type) return null;
   return {
     id,
-    type: textField(row.type || "CREDIT").toUpperCase(),
+    type,
     status: textField(row.status) || "completed",
     amountCents,
     currency,
@@ -276,6 +276,7 @@ async function wiseGet(path: string): Promise<unknown> {
       Authorization: `Bearer ${token}`,
       Accept: "application/json",
     },
+    signal: AbortSignal.timeout(WISE_API_TIMEOUT_MS),
   });
   if (!response.ok) {
     throw new Error(`Wise API ${path} failed with ${response.status}`);
@@ -319,7 +320,10 @@ export async function fetchRecentWiseCredits(): Promise<WiseCreditTransaction[]>
     .filter((row): row is WiseCreditTransaction => Boolean(row));
 }
 
-export async function reconcilePendingWiseOrders(): Promise<WiseReconcileResult> {
+let reconcileInFlight: Promise<WiseReconcileResult> | null = null;
+let lastReconcileFinishedAt = 0;
+
+async function runPendingWiseOrderReconcile(): Promise<WiseReconcileResult> {
   if (!wiseApiConfigured()) {
     return { skipped: true, reason: "wise_api_unconfigured", considered: 0, matched: 0, grantedOrderIds: [] };
   }
@@ -329,6 +333,21 @@ export async function reconcilePendingWiseOrders(): Promise<WiseReconcileResult>
   }
   const credits = await fetchRecentWiseCredits();
   return fulfillMatchingWiseCredits(credits, "wise_poll");
+}
+
+export async function reconcilePendingWiseOrders(options?: {
+  cooldownMs?: number;
+}): Promise<WiseReconcileResult> {
+  if (reconcileInFlight) return reconcileInFlight;
+  const cooldownMs = options?.cooldownMs ?? 0;
+  if (cooldownMs > 0 && Date.now() - lastReconcileFinishedAt < cooldownMs) {
+    return { skipped: true, reason: "cooldown", considered: 0, matched: 0, grantedOrderIds: [] };
+  }
+  reconcileInFlight = runPendingWiseOrderReconcile().finally(() => {
+    lastReconcileFinishedAt = Date.now();
+    reconcileInFlight = null;
+  });
+  return reconcileInFlight;
 }
 
 export async function handleWiseWebhook(args: {

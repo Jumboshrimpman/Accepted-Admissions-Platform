@@ -405,13 +405,18 @@ async function getWiseOrderById(orderId: string): Promise<WiseOrderRecord> {
   };
 }
 
-function isUniqueViolation(error: unknown): boolean {
-  return Boolean(
-    error &&
-      typeof error === "object" &&
-      "code" in error &&
-      (error as { code?: string }).code === "23505",
-  );
+export function isUniqueViolation(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const current = error as { code?: unknown; cause?: { code?: unknown } };
+  return current.code === "23505" || current.cause?.code === "23505";
+}
+
+export function wiseOrderErrorFromFailure(error: unknown): WiseOrderError | null {
+  if (error instanceof WiseOrderError) return error;
+  if (isUniqueViolation(error)) {
+    return new WiseOrderError(409, "This Wise transfer already fulfilled another order.");
+  }
+  return null;
 }
 
 export async function markWiseOrderPaidAndGrantCredits(args: {
@@ -535,10 +540,8 @@ export async function markWiseOrderPaidAndGrantCredits(args: {
       };
     });
   } catch (error) {
-    if (error instanceof WiseOrderError) throw error;
-    if (isUniqueViolation(error)) {
-      throw new WiseOrderError(409, "This Wise transfer already fulfilled another order.");
-    }
+    const mapped = wiseOrderErrorFromFailure(error);
+    if (mapped) throw mapped;
     throw error;
   }
 

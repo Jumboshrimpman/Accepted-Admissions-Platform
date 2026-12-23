@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { generateKeyPairSync, createSign } from "node:crypto";
 import test from "node:test";
 import {
+  amountToCents,
   handleWiseWebhook,
   isCompletedWiseCredit,
   reconcilePendingWiseOrders,
@@ -109,6 +110,19 @@ test("Wise webhook and statement payloads normalize completed credits", () => {
   assert.equal(webhook?.id, "99");
   assert.equal(wiseCreditMatchesOrder(webhook!, pendingOrder), true);
 
+  const creditEvent = wiseCreditFromWebhookPayload({
+    event_type: "balances#credit",
+    data: {
+      amount: 1548,
+      currency: "USD",
+      transaction_type: "credit",
+      step_id: 101,
+      transfer_reference: "WISE-ABCD1234",
+    },
+  });
+  assert.equal(creditEvent?.amountCents, 154_800);
+  assert.equal(wiseCreditMatchesOrder(creditEvent!, pendingOrder), true);
+
   const debit = wiseCreditFromWebhookPayload({
     event_type: "balances#update",
     data: {
@@ -130,6 +144,65 @@ test("Wise webhook and statement payloads normalize completed credits", () => {
   assert.equal(wiseCreditMatchesOrder(statement!, pendingOrder), true);
 });
 
+test("Wise credit parsing rejects negative amounts, missing types, and non-credit updates", () => {
+  assert.equal(amountToCents(-1548), null);
+  assert.equal(amountToCents(0), null);
+  assert.equal(amountToCents(1548), 154_800);
+
+  assert.equal(
+    wiseCreditFromStatementTransaction({
+      amount: { value: -1548, currency: "USD" },
+      referenceNumber: "TRANSFER-NEG",
+      type: "CREDIT",
+      details: { paymentReference: "WISE-ABCD1234" },
+    }),
+    null,
+  );
+  assert.equal(
+    wiseCreditFromStatementTransaction({
+      amount: { value: 1548, currency: "USD" },
+      referenceNumber: "TRANSFER-NOTYPE",
+      details: { paymentReference: "WISE-ABCD1234" },
+    }),
+    null,
+  );
+  assert.equal(
+    wiseCreditFromWebhookPayload({
+      event_type: "balances#update",
+      data: {
+        amount: 1548,
+        currency: "USD",
+        step_id: 100,
+        transfer_reference: "WISE-ABCD1234",
+      },
+    }),
+    null,
+  );
+  assert.equal(
+    wiseCreditFromWebhookPayload({
+      data: {
+        amount: 1548,
+        currency: "USD",
+        transaction_type: "credit",
+        transfer_reference: "WISE-ABCD1234",
+      },
+    }),
+    null,
+  );
+  assert.equal(
+    wiseCreditFromWebhookPayload({
+      event_type: "balances#credit",
+      data: {
+        amount: -1548,
+        currency: "USD",
+        transaction_type: "credit",
+        transfer_reference: "WISE-ABCD1234",
+      },
+    }),
+    null,
+  );
+});
+
 test("Wise reconciliation no-ops when the API token is unset", async () => {
   const previousToken = process.env.WISE_API_TOKEN;
   const previousProfile = process.env.WISE_PROFILE_ID;
@@ -139,6 +212,9 @@ test("Wise reconciliation no-ops when the API token is unset", async () => {
     const result = await reconcilePendingWiseOrders();
     assert.equal(result.skipped, true);
     assert.equal(result.reason, "wise_api_unconfigured");
+    const cooled = await reconcilePendingWiseOrders({ cooldownMs: 15_000 });
+    assert.equal(cooled.skipped, true);
+    assert.equal(cooled.reason, "cooldown");
   } finally {
     if (previousToken === undefined) delete process.env.WISE_API_TOKEN;
     else process.env.WISE_API_TOKEN = previousToken;

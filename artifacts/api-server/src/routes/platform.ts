@@ -413,7 +413,10 @@ import {
   listWiseOrders,
   markWiseOrderPaidAndGrantCredits,
 } from "../lib/wise-orders";
-import { reconcilePendingWiseOrders } from "../lib/wise-verification";
+import {
+  reconcilePendingWiseOrders,
+  WISE_CLIENT_CHECK_COOLDOWN_MS,
+} from "../lib/wise-verification";
 import {
   VICTORIA_BOOKING_ENABLED,
   satBookingTutorChoiceMessage,
@@ -10693,11 +10696,13 @@ router.post(
   async (req: AuthedRequest, res): Promise<void> => {
     try {
       const orderId = String(req.params.orderId ?? "");
-      await getWiseOrderForClient({
+      const current = await getWiseOrderForClient({
         orderId,
         clientUserId: req.appUser!.id,
       });
-      await reconcilePendingWiseOrders();
+      if (current.status === "pending") {
+        await reconcilePendingWiseOrders({ cooldownMs: WISE_CLIENT_CHECK_COOLDOWN_MS });
+      }
       const order = await getWiseOrderForClient({
         orderId,
         clientUserId: req.appUser!.id,
