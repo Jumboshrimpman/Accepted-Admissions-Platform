@@ -38,9 +38,10 @@ export type SatTutorKey = (typeof SAT_TUTOR_KEYS)[number];
 
 /** Public specialty tags shown on SAT pricing cards and tutor listings. */
 export const SAT_TUTOR_SPECIALTY_TAGS: Partial<Record<SatTutorKey, readonly string[]>> = {
-  xavier: ["SAT Math"],
+  xavier: ["SAT Math", "College Counseling"],
   eunice: ["SAT English", "English Learning"],
   nika: ["SAT English", "English Learning"],
+  "sophia-lamas": ["SAT English"],
 };
 
 export function satTutorSpecialtyTags(tutorKey: string | null | undefined): string[] {

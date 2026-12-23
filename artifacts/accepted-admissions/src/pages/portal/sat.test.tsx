@@ -214,6 +214,15 @@ beforeEach(() => {
             effectiveHourlyRateCents: 15000,
           },
           {
+            id: "prod-sophia-60",
+            slug: "sat-sophia-lamas-60",
+            name: "SAT 1 hour with Sophia",
+            description: "One prepaid 60-minute SAT tutoring credit with Sophia at $180/hour.",
+            durationHours: 1,
+            totalPriceCents: 18000,
+            effectiveHourlyRateCents: 18000,
+          },
+          {
             id: "prod-hybrid-eunice",
             slug: "sat-complete-xavier-eunice-10",
             name: "Complete SAT (6 Xavier + 4 Eunice)",
@@ -223,6 +232,17 @@ beforeEach(() => {
             effectiveHourlyRateCents: 16200,
             regularPriceCents: 180000,
             savingsCents: 18000,
+          },
+          {
+            id: "prod-hybrid-sophia",
+            slug: "sat-complete-xavier-sophia-10",
+            name: "Complete SAT (6 Xavier + 4 Sophia)",
+            description: "Ten prepaid SAT sessions: 6 Xavier + 4 Sophia. Save 10% with this hybrid package.",
+            durationHours: 10,
+            totalPriceCents: 172800,
+            effectiveHourlyRateCents: 17280,
+            regularPriceCents: 192000,
+            savingsCents: 19200,
           },
         ],
       };
@@ -278,9 +298,16 @@ describe("portal SAT book/pay", () => {
     expect(screen.getByTestId("portal-sat-offer-prod-xavier-10").textContent).toContain("10-Session Package (Save 10%)");
     expect(screen.getByTestId("portal-sat-offer-prod-xavier-10").textContent).toContain("$1,800");
     expect(screen.getByTestId("portal-sat-offer-tags-prod-xavier-10").textContent).toContain("SAT Math");
-    expect(screen.getByTestId("portal-sat-tutor-tags-xavier").textContent).toContain("SAT Math");
+    expect(screen.getByTestId("portal-sat-offer-tags-prod-xavier-10").textContent).toContain("College Counseling");
+    expect(screen.getByTestId("portal-sat-tutor-xavier-tags").textContent).toContain("SAT Math");
+    expect(screen.getByTestId("portal-sat-tutor-xavier-tags").textContent).toContain("College Counseling");
+    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-tags").textContent).toContain("SAT English");
     expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-eunice").textContent).toContain("SAT Math");
+    expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-eunice").textContent).toContain("College Counseling");
     expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-eunice").textContent).toContain("SAT English");
+    expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-sophia").textContent).toContain("SAT Math");
+    expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-sophia").textContent).toContain("College Counseling");
+    expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-sophia").textContent).toContain("SAT English");
     expect(screen.getByTestId("portal-sat-custom-tags-one").textContent).toMatch(/SAT Math|SAT English/);
     expect(screen.getByTestId("button-portal-sat-checkout-prod-xavier-60").textContent).toContain("Pay by Card (Stripe)");
     expect(screen.getByTestId("button-portal-sat-wise-prod-xavier-10").textContent).toContain("Pay with Wise · $0 fees");
@@ -537,6 +564,41 @@ describe("portal SAT book/pay", () => {
     const sophiaDetails = screen.getByTestId("collapsible-booking-section") as HTMLDetailsElement;
     expect(sophiaDetails.open).toBe(false);
     expect(screen.getByTestId("collapsible-booking-toggle").textContent).toBe("Press to Book");
+  });
+
+  test("starts every purchase section collapsed and expands them independently", async () => {
+    render(<PortalSat />);
+    expect(await screen.findByTestId("portal-sat-hybrid-packages-toggle")).toBeTruthy();
+    const sections = [
+      "portal-sat-hybrid-packages",
+      "portal-sat-custom-package",
+      "portal-sat-tutor-xavier",
+      "portal-sat-tutor-eunice",
+      "portal-sat-tutor-sophia-lamas",
+    ];
+    for (const testId of sections) {
+      expect(screen.getByTestId(`${testId}-toggle`).getAttribute("aria-expanded")).toBe("false");
+      expect(screen.getByTestId(`${testId}-panel`).hasAttribute("hidden")).toBe(true);
+    }
+    expect(screen.getByTestId("portal-sat-tutor-xavier-toggle").textContent).toMatch(/Xavier/);
+    expect(screen.getByTestId("portal-sat-tutor-xavier-toggle").textContent).toMatch(/\$200\/hr/);
+    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle").textContent).toMatch(/Sophia/);
+    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle").textContent).toMatch(/\$180\/hr/);
+    expect(screen.getByTestId("portal-sat-tutor-eunice-toggle").textContent).toMatch(/\$150\/hr/);
+
+    fireEvent.click(screen.getByTestId("portal-sat-tutor-xavier-toggle"));
+    expect(screen.getByTestId("portal-sat-tutor-xavier-toggle").getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("portal-sat-tutor-xavier-panel").hasAttribute("hidden")).toBe(false);
+    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("portal-sat-hybrid-packages-toggle").getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle"));
+    fireEvent.click(screen.getByTestId("portal-sat-hybrid-packages-toggle"));
+    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle").getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("portal-sat-hybrid-packages-toggle").getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("portal-sat-custom-package-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("portal-sat-tutor-xavier-tags").textContent).toContain("College Counseling");
+    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-tags").textContent).toContain("SAT English");
   });
 
   test("opens Michelle's collapsed booking section from Change time", () => {

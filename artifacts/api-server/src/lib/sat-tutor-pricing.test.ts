@@ -552,14 +552,21 @@ test("Nika and Eunice SAT checkout keep the catalog $150 price id", () => {
   }
 });
 
-test("SAT specialty tags mark Xavier as math and Eunice and Nika as English", () => {
-  assert.deepEqual(satTutorSpecialtyTags("xavier"), ["SAT Math"]);
+test("SAT specialty tags mark Xavier as math and counseling, Sophia as English, and Eunice and Nika as English", () => {
+  assert.deepEqual(satTutorSpecialtyTags("xavier"), ["SAT Math", "College Counseling"]);
   assert.deepEqual(satTutorSpecialtyTags("eunice"), ["SAT English", "English Learning"]);
   assert.deepEqual(satTutorSpecialtyTags("nika"), ["SAT English", "English Learning"]);
+  assert.deepEqual(satTutorSpecialtyTags("sophia-lamas"), ["SAT English"]);
   assert.deepEqual(satTutorSpecialtyTags("victoria"), []);
-  assert.deepEqual(withSatTutorSpecialtyTags(["SAT", "Math"], "xavier"), ["SAT", "Math", "SAT Math"]);
+  assert.deepEqual(withSatTutorSpecialtyTags(["SAT", "Math"], "xavier"), [
+    "SAT",
+    "Math",
+    "SAT Math",
+    "College Counseling",
+  ]);
   assert.deepEqual(
     withSatTutorSpecialtyTags(["SAT", "SAT Math"], "xavier"),
-    ["SAT", "SAT Math"],
+    ["SAT", "SAT Math", "College Counseling"],
   );
+  assert.deepEqual(withSatTutorSpecialtyTags(["SAT"], "sophia-lamas"), ["SAT", "SAT English"]);
 });

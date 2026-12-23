@@ -14,7 +14,7 @@ type TutorInput = {
 const KNOWN_TUTOR_FIRST_NAMES = new Set(["eunice", "nika", "xavier"]);
 
 const SAT_SPECIALTY_BY_FIRST_NAME: Record<string, string> = {
-  xavier: "SAT Math",
+  xavier: "SAT Math · College Counseling",
   eunice: "SAT English · English Learning",
   nika: "SAT English · English Learning",
 };

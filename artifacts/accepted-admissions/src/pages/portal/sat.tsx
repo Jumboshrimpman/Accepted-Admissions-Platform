@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -8,7 +8,7 @@ import {
   useGetCurrentUser,
   useGetDashboard,
 } from "@workspace/api-client-react";
-import { CheckCircle2, RotateCcw, WalletCards } from "lucide-react";
+import { CheckCircle2, ChevronDown, RotateCcw, WalletCards } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -165,17 +165,80 @@ function WisePayLabel({ busy }: { busy: boolean }) {
   );
 }
 
-function SpecialtyTags({ tutorKey, testId }: { tutorKey: string; testId: string }) {
+function SpecialtyTags({
+  tutorKey,
+  testId,
+  className = "mt-2 flex flex-wrap gap-1.5",
+}: {
+  tutorKey: string;
+  testId: string;
+  className?: string;
+}) {
   const tags = satTutorSpecialtyTags(tutorKey);
   if (tags.length === 0) return null;
   return (
-    <div className="mt-2 flex flex-wrap gap-1.5" data-testid={testId}>
+    <div className={className} data-testid={testId}>
       {tags.map((tag) => (
         <Badge key={tag} variant="outline" className="rounded-full text-xs">
           {tag}
         </Badge>
       ))}
     </div>
+  );
+}
+
+function CollapsiblePurchaseSection({
+  testId,
+  title,
+  subtitle,
+  tutorKey,
+  hourlyRateCents,
+  children,
+}: {
+  testId: string;
+  title: string;
+  subtitle?: string;
+  tutorKey?: string | null;
+  hourlyRateCents?: number | null;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="rounded-2xl border bg-card" data-testid={testId}>
+      <button
+        type="button"
+        className="flex w-full items-start justify-between gap-3 px-4 py-4 text-left sm:px-5"
+        aria-expanded={open}
+        data-testid={`${testId}-toggle`}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="min-w-0">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold">{title}</span>
+            {hourlyRateCents ? (
+              <span className="text-sm font-medium text-muted-foreground">
+                {formatUsd(hourlyRateCents)}/hr
+              </span>
+            ) : null}
+          </span>
+          {tutorKey ? (
+            <SpecialtyTags
+              tutorKey={tutorKey}
+              testId={`${testId}-tags`}
+              className="mt-2 flex flex-wrap gap-1.5"
+            />
+          ) : null}
+          {subtitle ? <span className="mt-1 block text-sm text-muted-foreground">{subtitle}</span> : null}
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium">
+          {open ? "Hide" : "Show"}
+          <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
+        </span>
+      </button>
+      <div className="border-t px-4 py-4 sm:px-5" hidden={!open} data-testid={`${testId}-panel`}>
+        {children}
+      </div>
+    </section>
   );
 }
 
@@ -861,8 +924,11 @@ export default function PortalSat() {
               ) : (
                 <div className="space-y-5">
                   {products.filter((product) => SAT_HYBRID_SLUG.test(product.slug)).length > 0 ? (
-                    <div className="space-y-3" data-testid="portal-sat-hybrid-packages">
-                      <h3 className="font-semibold">Complete SAT hybrid packages</h3>
+                    <CollapsiblePurchaseSection
+                      testId="portal-sat-hybrid-packages"
+                      title="Complete SAT hybrid packages"
+                      subtitle="Two-tutor 10-session packages with 10% off."
+                    >
                       <div className="grid gap-3 md:grid-cols-2">
                         {products
                           .filter((product) => SAT_HYBRID_SLUG.test(product.slug))
@@ -915,7 +981,7 @@ export default function PortalSat() {
                             </div>
                           ))}
                       </div>
-                    </div>
+                    </CollapsiblePurchaseSection>
                   ) : null}
                   {(() => {
                     const tutorChoices = products
@@ -934,11 +1000,11 @@ export default function PortalSat() {
                     ];
                     const quote = customPackageQuote(products, allocations);
                     return (
-                      <div className="space-y-3 rounded-xl border p-4" data-testid="portal-sat-custom-package">
-                        <h3 className="font-semibold">Customize your package</h3>
-                        <p className="text-sm text-muted-foreground">
-                          Working with multiple tutors? Choose how many sessions you'd like with each tutor.
-                        </p>
+                      <CollapsiblePurchaseSection
+                        testId="portal-sat-custom-package"
+                        title="Customize your package"
+                        subtitle="Working with multiple tutors? Choose how many sessions you'd like with each tutor."
+                      >
                         <div className="grid gap-3 md:grid-cols-2">
                           <SpecialtyTags tutorKey={tutorOne} testId="portal-sat-custom-tags-one" />
                           <SpecialtyTags tutorKey={tutorTwo} testId="portal-sat-custom-tags-two" />
@@ -1031,7 +1097,7 @@ export default function PortalSat() {
                             <WisePayLabel busy={Boolean(wiseBusyProductId)} />
                           </Button>
                         </div>
-                      </div>
+                      </CollapsiblePurchaseSection>
                     );
                   })()}
                   {Array.from(
@@ -1050,18 +1116,19 @@ export default function PortalSat() {
                       }, new Map<string, Product[]>()),
                   ).map(([groupKey, groupProducts]) => {
                     const sorted = [...groupProducts].sort((left, right) => left.durationHours - right.durationHours);
-                    const tutorLabel = satTutorKeyFromSlug(sorted[0]?.slug ?? "")
+                    const tutorKey = satTutorKeyFromSlug(sorted[0]?.slug ?? "");
+                    const tutorLabel = tutorKey
                       ? sorted[0]!.name.replace(/^SAT .* with /, "")
-                      : null;
+                      : sorted[0]?.name ?? "SAT hours";
+                    const hourProduct = sorted.find((product) => product.durationHours === 1) ?? sorted[0];
                     return (
-                      <div key={groupKey} className="space-y-3" data-testid={`portal-sat-tutor-${groupKey}`}>
-                        {tutorLabel ? <h3 className="font-semibold">{tutorLabel}</h3> : null}
-                        {satTutorKeyFromSlug(sorted[0]?.slug ?? "") ? (
-                          <SpecialtyTags
-                            tutorKey={satTutorKeyFromSlug(sorted[0]?.slug ?? "")!}
-                            testId={`portal-sat-tutor-tags-${groupKey}`}
-                          />
-                        ) : null}
+                      <CollapsiblePurchaseSection
+                        key={groupKey}
+                        testId={`portal-sat-tutor-${groupKey}`}
+                        title={tutorLabel}
+                        tutorKey={tutorKey}
+                        hourlyRateCents={hourProduct?.effectiveHourlyRateCents ?? hourProduct?.totalPriceCents}
+                      >
                         <div className="grid gap-3 md:grid-cols-2">
                           {sorted.map((product) => {
                             const credits = formatPrepaidCreditCount(product.durationHours);
@@ -1118,7 +1185,7 @@ export default function PortalSat() {
                             );
                           })}
                         </div>
-                      </div>
+                      </CollapsiblePurchaseSection>
                     );
                   })}
                 </div>
