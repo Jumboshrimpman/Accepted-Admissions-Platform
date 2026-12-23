@@ -773,7 +773,7 @@ export default function PortalSat() {
               <CardDescription>
                 {collegeConsulting
                   ? "Card details stay on Stripe Checkout."
-                  : "Choose a single session or a 10-session package for each tutor. Card details stay on Stripe Checkout. Wise payments add credits after they clear."}
+                  : "Choose a 1-hour session, a 5-hour pack, or a 10-session package for each tutor. Card details stay on Stripe Checkout. Wise payments add credits after they clear."}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">

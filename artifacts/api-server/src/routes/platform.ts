@@ -4918,6 +4918,15 @@ async function listActiveSatTutorProducts() {
     .sort((left, right) => satTutorProductSortKey(left.slug) - satTutorProductSortKey(right.slug));
 }
 
+/** Credit-bearing SAT tutor rows, including retired 90/120 SKUs that still hold prepaid hours. */
+async function listSatTutorCreditProducts() {
+  await ensureSatTutorProducts();
+  return db
+    .select({ id: satProductsTable.id, slug: satProductsTable.slug })
+    .from(satProductsTable)
+    .where(inArray(satProductsTable.slug, [...SAT_TUTOR_CREDIT_SLUGS]));
+}
+
 async function satCreditCatalog() {
   await ensureSatTutorProducts();
   return db
@@ -14776,7 +14785,7 @@ async function dashboardDataForUser(
       .from(satProductsTable)
       .where(
         inArray(satProductsTable.slug, [
-          ...SAT_TUTOR_PRODUCT_SLUGS,
+          ...SAT_TUTOR_CREDIT_SLUGS,
           ...ACCEPTED_SAT_CATALOG_SLUGS,
         ]),
       );
@@ -15069,6 +15078,7 @@ router.get(
         })
         .from(creditLedgerTable)
         .where(eq(creditLedgerTable.clientUserId, client.id));
+      const creditProducts = await listSatTutorCreditProducts();
       const prepaidHours = {
         eunice: 0,
         victoria: 0,
@@ -15079,7 +15089,7 @@ router.get(
       for (const tutorKey of ["eunice", "victoria", "xavier", "nika"] as const) {
         prepaidHours[tutorKey] = remainingCreditHoursForProducts(
           sophiaLedger,
-          catalogProducts
+          creditProducts
             .filter((product) => satTutorKeyForSlug(product.slug) === tutorKey)
             .map((product) => product.id),
         );
