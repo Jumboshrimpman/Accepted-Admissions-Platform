@@ -1335,7 +1335,7 @@ export const sharedMeetOverlapResolutionsTable = pgTable(
   ],
 );
 
-/** Pending Wise SAT purchases. Credits are granted only after an administrator marks the order paid. */
+/** Pending Wise SAT purchases. Credits are granted after a verified Wise credit or an administrator marks the order paid. */
 export const wiseOrdersTable = pgTable(
   "wise_orders",
   {
@@ -1358,6 +1358,8 @@ export const wiseOrdersTable = pgTable(
       .$type<Array<{ tutorKey: string; hours: number; hourSlug: string }>>()
       .notNull()
       .default([]),
+    wiseTransactionId: text("wise_transaction_id"),
+    verificationSource: text("verification_source"),
     paidAt: timestamp("paid_at", { withTimezone: true }),
     canceledAt: timestamp("canceled_at", { withTimezone: true }),
     paidBy: uuid("paid_by").references(() => usersTable.id),
@@ -1368,6 +1370,9 @@ export const wiseOrdersTable = pgTable(
   (table) => [
     uniqueIndex("wise_orders_reference_code_idx").on(table.referenceCode),
     uniqueIndex("wise_orders_payment_id_idx").on(table.paymentId),
+    uniqueIndex("wise_orders_wise_transaction_id_idx")
+      .on(table.wiseTransactionId)
+      .where(sql`${table.wiseTransactionId} is not null`),
   ],
 );
 

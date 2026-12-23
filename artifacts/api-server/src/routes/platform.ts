@@ -409,9 +409,11 @@ import {
   WiseOrderError,
   cancelWiseOrder,
   createPendingWiseOrder,
+  getWiseOrderForClient,
   listWiseOrders,
   markWiseOrderPaidAndGrantCredits,
 } from "../lib/wise-orders";
+import { reconcilePendingWiseOrders } from "../lib/wise-verification";
 import {
   VICTORIA_BOOKING_ENABLED,
   satBookingTutorChoiceMessage,
@@ -10686,6 +10688,52 @@ router.get(
 );
 
 router.post(
+  "/payments/wise-orders/:orderId/check",
+  ensureRole(["student"]),
+  async (req: AuthedRequest, res): Promise<void> => {
+    try {
+      const orderId = String(req.params.orderId ?? "");
+      await getWiseOrderForClient({
+        orderId,
+        clientUserId: req.appUser!.id,
+      });
+      await reconcilePendingWiseOrders();
+      const order = await getWiseOrderForClient({
+        orderId,
+        clientUserId: req.appUser!.id,
+      });
+      res.json({
+        orderId: order.id,
+        status: order.status,
+        referenceCode: order.referenceCode,
+        amountCents: order.amountCents,
+        paidAt: order.paidAt,
+      });
+    } catch (error) {
+      if (error instanceof WiseOrderError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      throw error;
+    }
+  },
+);
+
+router.post(
+  "/admin/wise-orders/sync",
+  ensureRole(["administrator"]),
+  async (_req: AuthedRequest, res): Promise<void> => {
+    try {
+      const result = await reconcilePendingWiseOrders();
+      res.json(result);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Wise payments could not be synced";
+      res.status(502).json({ error: message });
+    }
+  },
+);
+
+router.post(
   "/admin/wise-orders/:orderId/mark-paid",
   ensureRole(["administrator"]),
   async (req: AuthedRequest, res): Promise<void> => {
@@ -10693,6 +10741,7 @@ router.post(
       const result = await markWiseOrderPaidAndGrantCredits({
         orderId: String(req.params.orderId ?? ""),
         actorUserId: req.appUser!.id,
+        verificationSource: "admin_manual",
       });
       res.json({
         order: result.order,

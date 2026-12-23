@@ -217,5 +217,6 @@ describe("administrator financials panel", () => {
       "Mark Paid & Grant Credits",
     );
     expect(screen.getByTestId("button-wise-cancel-wise-pending").textContent).toContain("Cancel");
+    expect(screen.getByTestId("button-wise-sync").textContent).toContain("Sync Wise Payments");
   });
 });

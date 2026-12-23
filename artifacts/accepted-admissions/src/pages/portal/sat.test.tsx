@@ -326,6 +326,7 @@ describe("portal SAT book/pay", () => {
       /credits will be added to your portal as soon as payment clears/i,
     );
     expect(wiseBodies).toEqual([{ productId: "prod-xavier-10" }]);
+    expect(screen.getByTestId("button-portal-sat-wise-check").textContent).toContain("Check Payment Status");
   });
 
   test("shows upcoming SAT times in the client's Asia/Dubai timezone", async () => {

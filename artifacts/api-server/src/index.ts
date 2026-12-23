@@ -20,6 +20,7 @@ import { ensureTaitoOct23RemainingHomework } from "./lib/taito-oct23-remaining-h
 import { ensureRyoTaitoParentMirror } from "./lib/parent-mirror";
 import { ensureCollegeConsultingProvision } from "./lib/college-consulting-provision";
 import { ensureNikaAllHoursClosed } from "./lib/nika-close-all-hours";
+import { startWisePaymentReconciliation } from "./lib/wise-verification";
 
 const rawPort = process.env["PORT"];
 
@@ -53,6 +54,7 @@ void ensureRyoTaitoParentMirror()
 
       logger.info({ port }, "Server listening");
       startSessionReminderTick();
+      startWisePaymentReconciliation();
       void ensureOfficialExtractsImported()
         .then((result) => logger.info(result, "SAT/PSAT official extracts ready"))
         .catch((err) => logger.warn({ err }, "SAT/PSAT official extract import skipped"))

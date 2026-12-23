@@ -1,7 +1,8 @@
 /**
  * Wise SAT checkout. Creating an order stores a pending payment and never
- * grants tutoring credits. Credits are granted only when an administrator
- * marks the order paid, using the same fulfillment key as Stripe purchases.
+ * grants tutoring credits. Credits are granted after a verified Wise credit
+ * or an administrator marks the order paid, using the same fulfillment key
+ * as Stripe purchases.
  */
 
 import { randomBytes } from "node:crypto";
@@ -54,6 +55,9 @@ import { victoriaBookingRefused } from "./victoria-booking.ts";
 export const WISE_ORDER_STATUSES = ["pending", "paid", "canceled"] as const;
 export type WiseOrderStatus = (typeof WISE_ORDER_STATUSES)[number];
 
+export const WISE_VERIFICATION_SOURCES = ["wise_webhook", "wise_poll", "admin_manual"] as const;
+export type WiseVerificationSource = (typeof WISE_VERIFICATION_SOURCES)[number];
+
 export const WISE_PAYEE_EMAIL = ADMIN_INBOX_EMAIL;
 
 const REFERENCE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -103,6 +107,8 @@ export type WiseOrderRecord = {
   currency: string;
   status: string;
   referenceCode: string;
+  wiseTransactionId: string | null;
+  verificationSource: string | null;
   paidAt: Date | null;
   canceledAt: Date | null;
   createdAt: Date;
@@ -344,6 +350,8 @@ export async function listWiseOrders(limit = 100): Promise<WiseOrderRecord[]> {
       currency: wiseOrdersTable.currency,
       status: wiseOrdersTable.status,
       referenceCode: wiseOrdersTable.referenceCode,
+      wiseTransactionId: wiseOrdersTable.wiseTransactionId,
+      verificationSource: wiseOrdersTable.verificationSource,
       paidAt: wiseOrdersTable.paidAt,
       canceledAt: wiseOrdersTable.canceledAt,
       createdAt: wiseOrdersTable.createdAt,
@@ -378,6 +386,8 @@ async function getWiseOrderById(orderId: string): Promise<WiseOrderRecord> {
       currency: wiseOrdersTable.currency,
       status: wiseOrdersTable.status,
       referenceCode: wiseOrdersTable.referenceCode,
+      wiseTransactionId: wiseOrdersTable.wiseTransactionId,
+      verificationSource: wiseOrdersTable.verificationSource,
       paidAt: wiseOrdersTable.paidAt,
       canceledAt: wiseOrdersTable.canceledAt,
       createdAt: wiseOrdersTable.createdAt,
@@ -395,101 +405,192 @@ async function getWiseOrderById(orderId: string): Promise<WiseOrderRecord> {
   };
 }
 
+function isUniqueViolation(error: unknown): boolean {
+  return Boolean(
+    error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code?: string }).code === "23505",
+  );
+}
+
 export async function markWiseOrderPaidAndGrantCredits(args: {
   orderId: string;
-  actorUserId: string;
+  actorUserId?: string | null;
+  verificationSource?: WiseVerificationSource;
+  wiseTransactionId?: string | null;
 }): Promise<{ order: WiseOrderRecord; grantedHours: number; alreadyPaid: boolean }> {
-  const result = await db.transaction(async (tx) => {
-    await tx.execute(sql`select id from wise_orders where id = ${args.orderId} for update`);
-    const [order] = await tx
-      .select()
-      .from(wiseOrdersTable)
-      .where(eq(wiseOrdersTable.id, args.orderId))
-      .limit(1);
-    if (!order) throw new WiseOrderError(404, "Wise order not found");
-    if (order.status === "canceled") {
-      throw new WiseOrderError(409, "This Wise order was canceled.");
-    }
-    const [product] = await tx
-      .select()
-      .from(satProductsTable)
-      .where(eq(satProductsTable.id, order.productId))
-      .limit(1);
-    if (!product) {
-      throw new WiseOrderError(409, "SAT product is missing; credits were not granted.");
-    }
-    if (!order.paymentId) {
-      throw new WiseOrderError(409, "Wise order is missing its payment record.");
-    }
-    const [payment] = await tx
-      .select()
-      .from(paymentsTable)
-      .where(eq(paymentsTable.id, order.paymentId))
-      .limit(1);
-    if (!payment) {
-      throw new WiseOrderError(409, "Wise payment record is missing; credits were not granted.");
-    }
+  const verificationSource = args.verificationSource ?? "admin_manual";
+  const wiseTransactionId = args.wiseTransactionId?.trim() || null;
+  if (verificationSource !== "admin_manual" && !wiseTransactionId) {
+    throw new WiseOrderError(409, "Automatic Wise verification requires a Wise transaction id.");
+  }
 
-    const catalog = await tx
-      .select({ id: satProductsTable.id, slug: satProductsTable.slug })
-      .from(satProductsTable);
-    const grant = await grantPaidPurchaseCredits(tx, {
-      payment: {
-        id: payment.id,
-        clientUserId: payment.clientUserId,
-        productId: payment.productId,
-        auditMetadata: payment.auditMetadata,
-      },
-      product,
-      note: `${product.name} Wise payment ${order.referenceCode}`,
-      createdBy: args.actorUserId,
-      allocations: fulfillmentAllocationsFromMetadata(
-        payment.auditMetadata ?? { packageAllocations: order.allocations },
-        catalog,
-      ),
-    });
-
-    const now = new Date();
-    if (order.status !== "paid") {
-      await tx
-        .update(paymentsTable)
-        .set({
-          status: "paid",
-          paidAt: now,
-          verifiedAt: now,
-          updatedAt: now,
-          auditMetadata: {
-            ...(payment.auditMetadata ?? {}),
-            creditsGranted: true,
-            wiseMarkedPaidBy: args.actorUserId,
-          },
-        })
-        .where(eq(paymentsTable.id, payment.id));
-      if (order.invoiceId) {
-        await tx
-          .update(invoicesTable)
-          .set({ status: "paid", paidAt: now, updatedAt: now })
-          .where(eq(invoicesTable.id, order.invoiceId));
+  let result: { grantedHours: number; alreadyPaid: boolean };
+  try {
+    result = await db.transaction(async (tx) => {
+      await tx.execute(sql`select id from wise_orders where id = ${args.orderId} for update`);
+      const [order] = await tx
+        .select()
+        .from(wiseOrdersTable)
+        .where(eq(wiseOrdersTable.id, args.orderId))
+        .limit(1);
+      if (!order) throw new WiseOrderError(404, "Wise order not found");
+      if (order.status === "canceled") {
+        throw new WiseOrderError(409, "This Wise order was canceled.");
       }
-      await tx
-        .update(wiseOrdersTable)
-        .set({
-          status: "paid",
-          paidAt: now,
-          paidBy: args.actorUserId,
-          updatedAt: now,
-        })
-        .where(eq(wiseOrdersTable.id, order.id));
-    }
+      if (wiseTransactionId) {
+        const [claimed] = await tx
+          .select({ id: wiseOrdersTable.id })
+          .from(wiseOrdersTable)
+          .where(eq(wiseOrdersTable.wiseTransactionId, wiseTransactionId))
+          .limit(1);
+        if (claimed && claimed.id !== order.id) {
+          throw new WiseOrderError(409, "This Wise transfer already fulfilled another order.");
+        }
+      }
+      const [product] = await tx
+        .select()
+        .from(satProductsTable)
+        .where(eq(satProductsTable.id, order.productId))
+        .limit(1);
+      if (!product) {
+        throw new WiseOrderError(409, "SAT product is missing; credits were not granted.");
+      }
+      if (!order.paymentId) {
+        throw new WiseOrderError(409, "Wise order is missing its payment record.");
+      }
+      const [payment] = await tx
+        .select()
+        .from(paymentsTable)
+        .where(eq(paymentsTable.id, order.paymentId))
+        .limit(1);
+      if (!payment) {
+        throw new WiseOrderError(409, "Wise payment record is missing; credits were not granted.");
+      }
 
-    return {
-      grantedHours: grant.hours,
-      alreadyPaid: order.status === "paid" && !grant.inserted,
-    };
-  });
+      const catalog = await tx
+        .select({ id: satProductsTable.id, slug: satProductsTable.slug })
+        .from(satProductsTable);
+      const grant = await grantPaidPurchaseCredits(tx, {
+        payment: {
+          id: payment.id,
+          clientUserId: payment.clientUserId,
+          productId: payment.productId,
+          auditMetadata: payment.auditMetadata,
+        },
+        product,
+        note: `${product.name} Wise payment ${order.referenceCode}`,
+        createdBy: args.actorUserId ?? undefined,
+        allocations: fulfillmentAllocationsFromMetadata(
+          payment.auditMetadata ?? { packageAllocations: order.allocations },
+          catalog,
+        ),
+      });
+
+      const now = new Date();
+      if (order.status !== "paid") {
+        await tx
+          .update(paymentsTable)
+          .set({
+            status: "paid",
+            paidAt: now,
+            verifiedAt: now,
+            updatedAt: now,
+            auditMetadata: {
+              ...(payment.auditMetadata ?? {}),
+              creditsGranted: true,
+              wiseMarkedPaidBy: args.actorUserId ?? null,
+              wiseVerificationSource: verificationSource,
+              wiseTransactionId,
+            },
+          })
+          .where(eq(paymentsTable.id, payment.id));
+        if (order.invoiceId) {
+          await tx
+            .update(invoicesTable)
+            .set({ status: "paid", paidAt: now, updatedAt: now })
+            .where(eq(invoicesTable.id, order.invoiceId));
+        }
+        const updated = await tx
+          .update(wiseOrdersTable)
+          .set({
+            status: "paid",
+            paidAt: now,
+            paidBy: args.actorUserId ?? null,
+            wiseTransactionId: wiseTransactionId ?? order.wiseTransactionId,
+            verificationSource,
+            updatedAt: now,
+          })
+          .where(and(eq(wiseOrdersTable.id, order.id), eq(wiseOrdersTable.status, "pending")))
+          .returning({ id: wiseOrdersTable.id });
+        if (updated.length === 0) {
+          throw new WiseOrderError(409, "This Wise order is no longer pending.");
+        }
+      }
+
+      return {
+        grantedHours: grant.hours,
+        alreadyPaid: order.status === "paid" && !grant.inserted,
+      };
+    });
+  } catch (error) {
+    if (error instanceof WiseOrderError) throw error;
+    if (isUniqueViolation(error)) {
+      throw new WiseOrderError(409, "This Wise transfer already fulfilled another order.");
+    }
+    throw error;
+  }
 
   const listed = await getWiseOrderById(args.orderId);
   return { order: listed, grantedHours: result.grantedHours, alreadyPaid: result.alreadyPaid };
+}
+
+export async function getWiseOrderForClient(args: {
+  orderId: string;
+  clientUserId: string;
+}): Promise<WiseOrderRecord> {
+  const order = await getWiseOrderById(args.orderId);
+  if (order.clientUserId !== args.clientUserId) {
+    throw new WiseOrderError(404, "Wise order not found");
+  }
+  return order;
+}
+
+export async function listPendingWiseOrders(): Promise<
+  Array<{
+    id: string;
+    amountCents: number;
+    currency: string;
+    referenceCode: string;
+    status: string;
+  }>
+> {
+  const rows = await db
+    .select({
+      id: wiseOrdersTable.id,
+      amountCents: wiseOrdersTable.amountCents,
+      currency: wiseOrdersTable.currency,
+      referenceCode: wiseOrdersTable.referenceCode,
+      status: wiseOrdersTable.status,
+    })
+    .from(wiseOrdersTable)
+    .where(eq(wiseOrdersTable.status, "pending"));
+  return rows.map((row) => ({
+    ...row,
+    amountCents: asCents(row.amountCents),
+  }));
+}
+
+export async function findWiseOrderIdByTransactionId(
+  wiseTransactionId: string,
+): Promise<string | null> {
+  const [row] = await db
+    .select({ id: wiseOrdersTable.id })
+    .from(wiseOrdersTable)
+    .where(eq(wiseOrdersTable.wiseTransactionId, wiseTransactionId))
+    .limit(1);
+  return row?.id ?? null;
 }
 
 export async function cancelWiseOrder(args: {

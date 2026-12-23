@@ -116,6 +116,7 @@ export function AdminFinancialsPanel() {
   });
   const [editingProductId, setEditingProductId] = useState("");
   const [wiseActionId, setWiseActionId] = useState("");
+  const [wiseSyncing, setWiseSyncing] = useState(false);
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: getGetAdminFinancialsQueryKey() });
@@ -311,8 +312,33 @@ export function AdminFinancialsPanel() {
           <div>
             <h3 className="font-semibold">Wise orders</h3>
             <p className="text-sm text-muted-foreground">
-              Pending Wise checkouts do not grant tutoring credits. After the payment lands in Wise, mark the order paid to grant the exact hours once.
+              Pending Wise checkouts do not grant tutoring credits. Matching USD credits with the exact amount and reference code grant hours automatically. Use Mark Paid when a payment needs a manual review.
             </p>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || wiseSyncing || Boolean(wiseActionId)}
+              data-testid="button-wise-sync"
+              onClick={() => {
+                setWiseSyncing(true);
+                void customFetch("/api/admin/wise-orders/sync", {
+                  method: "POST",
+                  body: JSON.stringify({}),
+                })
+                  .then((result) => {
+                    const matched = Number((result as { matched?: number } | null)?.matched ?? 0);
+                    complete(
+                      matched > 0
+                        ? `Synced Wise payments and granted credits for ${matched} order${matched === 1 ? "" : "s"}.`
+                        : "Wise payments were synced. No new matching credits were found.",
+                    );
+                  })
+                  .catch(fail)
+                  .finally(() => setWiseSyncing(false));
+              }}
+            >
+              Sync Wise Payments
+            </Button>
           </div>
           {wiseOrders.length === 0 ? (
             <p className="text-sm text-muted-foreground" data-testid="text-wise-orders-empty">

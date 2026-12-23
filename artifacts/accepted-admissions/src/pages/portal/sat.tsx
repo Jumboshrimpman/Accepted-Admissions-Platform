@@ -149,6 +149,8 @@ export default function PortalSat() {
   const [checkoutMessage, setCheckoutMessage] = useState("");
   const [wiseBusyProductId, setWiseBusyProductId] = useState("");
   const [wiseOrder, setWiseOrder] = useState<WiseCheckoutResult | null>(null);
+  const [wiseCheckMessage, setWiseCheckMessage] = useState("");
+  const [wiseChecking, setWiseChecking] = useState(false);
   const [customTutorOne, setCustomTutorOne] = useState("");
   const [customTutorTwo, setCustomTutorTwo] = useState("");
   const [customHoursOne, setCustomHoursOne] = useState("6");
@@ -471,10 +473,38 @@ export default function PortalSat() {
         throw new Error(body.error ?? "Wise checkout is temporarily unavailable.");
       }
       setWiseOrder(body);
+      setWiseCheckMessage("");
     } catch (error) {
       setCheckoutMessage(error instanceof Error ? error.message : "Wise checkout is temporarily unavailable.");
     } finally {
       setWiseBusyProductId("");
+    }
+  };
+
+  const checkWisePayment = async () => {
+    if (!wiseOrder) return;
+    setWiseChecking(true);
+    setWiseCheckMessage("");
+    try {
+      const response = await fetch(apiPath(`/api/payments/wise-orders/${wiseOrder.orderId}/check`), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const body = (await response.json().catch(() => ({}))) as { status?: string; error?: string };
+      if (!response.ok) {
+        throw new Error(body.error ?? "Wise payment status is temporarily unavailable.");
+      }
+      if (body.status === "paid") {
+        setWiseCheckMessage("Payment confirmed. Tutoring credits are now on your account.");
+        queryClient.invalidateQueries({ queryKey: getGetDashboardQueryKey() });
+      } else {
+        setWiseCheckMessage("Payment is still pending. Credits appear after the Wise transfer clears.");
+      }
+    } catch (error) {
+      setWiseCheckMessage(error instanceof Error ? error.message : "Wise payment status is temporarily unavailable.");
+    } finally {
+      setWiseChecking(false);
     }
   };
 
@@ -700,6 +730,22 @@ export default function PortalSat() {
                     Pay {formatUsd(wiseOrder.amountCents)} to {wiseOrder.payeeEmail} and include this reference.
                     Tutoring credits will be added to your portal as soon as payment clears.
                   </p>
+                  <Button
+                    className="mt-3"
+                    variant="outline"
+                    disabled={wiseChecking}
+                    data-testid="button-portal-sat-wise-check"
+                    onClick={() => {
+                      void checkWisePayment();
+                    }}
+                  >
+                    Check Payment Status
+                  </Button>
+                  {wiseCheckMessage ? (
+                    <p className="mt-2" data-testid="portal-sat-wise-check-message">
+                      {wiseCheckMessage}
+                    </p>
+                  ) : null}
                 </div>
               ) : null}
               {collegeConsulting ? (
