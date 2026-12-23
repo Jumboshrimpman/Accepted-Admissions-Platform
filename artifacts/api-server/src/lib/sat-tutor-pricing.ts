@@ -68,7 +68,12 @@ export const EUNICE_SAT_HOURLY_CENTS = 15_000;
 export const NIKA_SAT_HOURLY_CENTS = 15_000;
 export const SOPHIA_LAMAS_SAT_HOURLY_CENTS = 18_000;
 export const SAT_BUNDLE_HOURS = 10;
+export const SAT_FIVE_PACK_HOURS = 5;
 export const SAT_BUNDLE_DISCOUNT = 0.1;
+export const SAT_RETIRED_LENGTH_SLUGS = SAT_TUTOR_KEYS.flatMap((tutorKey) => [
+  `sat-${tutorKey}-90`,
+  `sat-${tutorKey}-120`,
+]);
 
 const SAT_TUTORS = [
   { key: "eunice" as const, firstName: "Eunice", fullName: "Eunice Chon", hourlyCents: EUNICE_SAT_HOURLY_CENTS },
@@ -90,8 +95,6 @@ const SAT_TUTORS = [
 
 const SAT_LENGTHS = [
   { suffix: "60", durationHours: 1, label: "1 hour", minutesLabel: "60-minute" },
-  { suffix: "90", durationHours: 1.5, label: "1.5 hours", minutesLabel: "90-minute" },
-  { suffix: "120", durationHours: 2, label: "2 hours", minutesLabel: "120-minute" },
 ] as const;
 
 export type SatTutorProductSpec = {
@@ -131,6 +134,10 @@ function descriptionFor(
   return `One prepaid ${minutesLabel} SAT tutoring credit with ${firstName} at $${hourlyCents / 100}/hour.`;
 }
 
+function fivePackDescriptionFor(firstName: string, hourlyCents: number): string {
+  return `Five prepaid 60-minute SAT tutoring credits with ${firstName} at $${hourlyCents / 100}/hour.`;
+}
+
 function packageDescriptionFor(firstName: string, hourlyCents: number): string {
   const bundleHourly = satBundleHourlyCents(hourlyCents);
   return `Ten prepaid 60-minute SAT tutoring credits with ${firstName} at $${bundleHourly / 100}/hour. Save 10% with this 10-session package.`;
@@ -149,6 +156,17 @@ export const SAT_TUTOR_PRODUCTS: SatTutorProductSpec[] = SAT_TUTORS.flatMap((tut
     effectiveHourlyRateCents: tutor.hourlyCents,
   })),
   {
+    slug: `sat-${tutor.key}-5`,
+    tutorKey: tutor.key,
+    firstName: tutor.firstName,
+    fullName: tutor.fullName,
+    name: `SAT 5 hours with ${tutor.firstName}`,
+    description: fivePackDescriptionFor(tutor.firstName, tutor.hourlyCents),
+    durationHours: SAT_FIVE_PACK_HOURS,
+    totalPriceCents: tutor.hourlyCents * SAT_FIVE_PACK_HOURS,
+    effectiveHourlyRateCents: tutor.hourlyCents,
+  },
+  {
     slug: `sat-${tutor.key}-10`,
     tutorKey: tutor.key,
     firstName: tutor.firstName,
@@ -162,6 +180,7 @@ export const SAT_TUTOR_PRODUCTS: SatTutorProductSpec[] = SAT_TUTORS.flatMap((tut
 ]);
 
 export const SAT_TUTOR_PRODUCT_SLUGS = SAT_TUTOR_PRODUCTS.map((product) => product.slug);
+export const SAT_TUTOR_CREDIT_SLUGS = [...SAT_TUTOR_PRODUCT_SLUGS, ...SAT_RETIRED_LENGTH_SLUGS];
 
 const PRODUCT_BY_SLUG = new Map(SAT_TUTOR_PRODUCTS.map((product) => [product.slug, product]));
 
@@ -199,7 +218,10 @@ export function canBookSatTutor(
 }
 
 export function satTutorKeyForSlug(slug: string): SatTutorKey | null {
-  return PRODUCT_BY_SLUG.get(slug)?.tutorKey ?? null;
+  const listed = PRODUCT_BY_SLUG.get(slug)?.tutorKey;
+  if (listed) return listed;
+  const retired = slug.match(/^sat-(eunice|victoria|xavier|nika|sophia-lamas)-(90|120)$/);
+  return retired ? (retired[1] as SatTutorKey) : null;
 }
 
 export function satTutorKeyForName(name: string | null | undefined): SatTutorKey | null {
@@ -254,6 +276,14 @@ export function displayedSatPriceCents(
   return priceForHourly(hourly, Number(product.durationHours));
 }
 
+export function displayedSatBookingPriceCents(
+  tutorKey: SatTutorKey,
+  durationMinutes: number,
+  user: MichelleIdentity | null | undefined,
+): number {
+  return priceForHourly(displayedSatHourlyCents(tutorKey, user), durationMinutes / 60);
+}
+
 export function displayedSatDescription(
   product: { slug: string; description: string; durationHours: number },
   user: MichelleIdentity | null | undefined,
@@ -264,6 +294,10 @@ export function displayedSatDescription(
   if (isSatBundleHours(Number(product.durationHours))) {
     if (satBundleHourlyCents(hourly) === spec.effectiveHourlyRateCents) return product.description;
     return packageDescriptionFor(spec.firstName, hourly);
+  }
+  if (Number(product.durationHours) === SAT_FIVE_PACK_HOURS) {
+    if (hourly === spec.effectiveHourlyRateCents) return product.description;
+    return fivePackDescriptionFor(spec.firstName, hourly);
   }
   if (hourly === spec.effectiveHourlyRateCents) return product.description;
   const length = SAT_LENGTHS.find((item) => item.durationHours === Number(product.durationHours));

@@ -69,17 +69,17 @@ export function satCheckoutSlugCandidates(
   tutorKey: SatBookingTutorKey,
   durationMinutes: number,
 ): string[] {
-  const specific =
-    durationMinutes === 60 || durationMinutes === 90 || durationMinutes === 120
-      ? `sat-${tutorKey}-${durationMinutes}`
-      : null;
-  if (tutorKey === "nika" || tutorKey === "sophia-lamas") return specific ? [specific] : [];
+  if (durationMinutes !== 60 && durationMinutes !== 90 && durationMinutes !== 120) return [];
+  // Purchase catalog sells 1 / 5 / 10 hour packs. 90- and 120-minute bookings
+  // still check out against the tutor's 1-hour row at 1.5x / 2x the hourly rate.
+  const hourSlug = `sat-${tutorKey}-60`;
+  if (tutorKey === "nika" || tutorKey === "sophia-lamas") return [hourSlug];
   const shared = sharedSatSlugForDuration(durationMinutes);
-  return [specific, shared].filter((slug): slug is string => Boolean(slug));
+  return [hourSlug, shared].filter((slug): slug is string => Boolean(slug));
 }
 
 export function isPerTutorSatSlug(slug: string): boolean {
-  return /^sat-(eunice|victoria|xavier|nika|sophia-lamas)-(60|90|120)$/.test(slug);
+  return /^sat-(eunice|victoria|xavier|nika|sophia-lamas)-(60|5|10|90|120)$/.test(slug);
 }
 
 export function selectBookingCheckoutProduct(args: {

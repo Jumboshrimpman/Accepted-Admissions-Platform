@@ -22,6 +22,7 @@ import express, {
 import platformRouter from "../routes/platform";
 import { MICHELLE_MAKAREM_EMAIL } from "./calendar-pair-attendees";
 import { RETIRED_TEST_SAT_HOUR_SLUG } from "./sat-catalog";
+import { stripeCardCheckoutTotalCents } from "./stripe-card-fee";
 
 function testAuthMiddleware(user?: AppUser) {
   return (req: Request, _res: Response, next: NextFunction): void => {
@@ -190,7 +191,7 @@ test("authenticated GET /api/public/products lists live SAT prices and omits the
     assert.equal(Number(xavier?.totalPriceCents), 20_000);
     assert.equal(
       products.filter((product) => /^(sat-eunice|sat-xavier)-/.test(product.slug)).length,
-      8,
+      6,
     );
     const xavierPackage = products.find((product) => product.slug === "sat-xavier-10");
     assert.equal(Number(xavierPackage?.durationHours), 10);
@@ -286,12 +287,12 @@ test("checkout charges Michelle and Sophia $200 for Xavier SAT", async (t) => {
       totalPriceCents: number;
     }>;
     const nikaHour = michelleProducts.find((product) => product.slug === "sat-nika-60");
-    const nikaNinety = michelleProducts.find((product) => product.slug === "sat-nika-90");
-    const nikaTwoHours = michelleProducts.find((product) => product.slug === "sat-nika-120");
+    const nikaFive = michelleProducts.find((product) => product.slug === "sat-nika-5");
     assert.equal(nikaHour?.name, "SAT 1 hour with Nika");
     assert.equal(Number(nikaHour?.totalPriceCents), 15_000);
-    assert.equal(Number(nikaNinety?.totalPriceCents), 22_500);
-    assert.equal(Number(nikaTwoHours?.totalPriceCents), 30_000);
+    assert.equal(Number(nikaFive?.totalPriceCents), 75_000);
+    assert.equal(michelleProducts.some((product) => product.slug === "sat-nika-90"), false);
+    assert.equal(michelleProducts.some((product) => product.slug === "sat-nika-120"), false);
     const michelleEunice = michelleProducts.find((product) => product.slug === "sat-eunice-60");
     assert.equal(Number(michelleEunice?.totalPriceCents), 15_000);
     const michelleEunicePackage = michelleProducts.find((product) => product.slug === "sat-eunice-10");
@@ -361,8 +362,14 @@ test("checkout charges Michelle and Sophia $200 for Xavier SAT", async (t) => {
       })
       .from(paymentsTable)
       .where(inArray(paymentsTable.clientUserId, createdIds));
-    assert.equal(rows.find((row) => row.clientUserId === michelle!.id)?.amountCents, 20_000);
-    assert.equal(rows.find((row) => row.clientUserId === sophia!.id)?.amountCents, 20_000);
+    assert.equal(
+      rows.find((row) => row.clientUserId === michelle!.id)?.amountCents,
+      stripeCardCheckoutTotalCents(20_000),
+    );
+    assert.equal(
+      rows.find((row) => row.clientUserId === sophia!.id)?.amountCents,
+      stripeCardCheckoutTotalCents(20_000),
+    );
     assert.equal(rows.every((row) => row.productId === xavier.id), true);
     const [storedAfter] = await db
       .select({

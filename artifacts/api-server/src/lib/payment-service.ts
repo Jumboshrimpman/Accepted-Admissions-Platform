@@ -502,6 +502,26 @@ export function hostedInvoiceItemFields(args: {
   return { "pricing[price]": args.priceId ?? "" };
 }
 
+export function checkoutLineItemsWithCardFee(args: {
+  productName: string;
+  tuitionCents: number;
+  feeCents: number;
+  stripeProductId: string;
+}): Record<string, string | number> {
+  return {
+    "line_items[0][price_data][currency]": "usd",
+    "line_items[0][price_data][unit_amount]": args.tuitionCents,
+    "line_items[0][price_data][product]": args.stripeProductId,
+    "line_items[0][quantity]": 1,
+    "line_items[1][price_data][currency]": "usd",
+    "line_items[1][price_data][unit_amount]": args.feeCents,
+    "line_items[1][price_data][product_data][name]": "Card processing fee",
+    "line_items[1][price_data][product_data][description]":
+      "Stripe card processing fee (2.9% + $0.30) — $0 with Wise",
+    "line_items[1][quantity]": 1,
+  };
+}
+
 export async function createCheckoutSession(args: {
   user: AppUser;
   product: typeof satProductsTable.$inferSelect;
@@ -509,8 +529,10 @@ export async function createCheckoutSession(args: {
   paymentId: string;
   successUrl: string;
   cancelUrl: string;
-  /** Charged amount. Differs from the catalog only for a per-client override. */
+  /** Tuition amount before any Stripe card fee. */
   unitAmountCents?: number;
+  /** Separate Stripe card-processing fee line. Credits stay on the tuition hours. */
+  stripeFeeCents?: number;
   /** Unix seconds. Direct-checkout holds use the same instant. */
   expiresAtUnix?: number;
   extraMetadata?: Record<string, string>;
@@ -524,19 +546,27 @@ export async function createCheckoutSession(args: {
     };
   }
   const catalogCents = args.product.totalPriceCents;
-  const chargeCents = args.unitAmountCents ?? catalogCents;
+  const tuitionCents = args.unitAmountCents ?? catalogCents;
+  const feeCents = Math.max(0, Math.round(args.stripeFeeCents ?? 0));
   const customerId = await ensureStripeCustomer(args.user);
   const lineItems =
-    chargeCents === catalogCents
-      ? checkoutLineItemFields({
-          catalogPriceCents: catalogCents,
-          priceId: await ensureStripePrice(args.product),
-        })
-      : checkoutLineItemFields({
-          catalogPriceCents: catalogCents,
-          unitAmountCents: chargeCents,
+    feeCents > 0
+      ? checkoutLineItemsWithCardFee({
+          productName: args.product.name,
+          tuitionCents,
+          feeCents,
           stripeProductId: await ensureStripeCatalogProduct(args.product),
-        });
+        })
+      : tuitionCents === catalogCents
+        ? checkoutLineItemFields({
+            catalogPriceCents: catalogCents,
+            priceId: await ensureStripePrice(args.product),
+          })
+        : checkoutLineItemFields({
+            catalogPriceCents: catalogCents,
+            unitAmountCents: tuitionCents,
+            stripeProductId: await ensureStripeCatalogProduct(args.product),
+          });
   const session = await stripeRequest<StripeRecord>("/v1/checkout/sessions", {
     method: "POST",
     idempotencyKey: `accepted-admissions-checkout-${args.paymentId}`,
@@ -1019,7 +1049,15 @@ export async function processStripeWebhook(event: {
             }
           } else {
             let refundProductId = product.id;
-            let refundHours = (product.durationHours * delta) / payment.amountCents;
+            const metadataHours = Number(
+              (payment.auditMetadata as { creditsGrantedOnPaidWebhook?: unknown } | null)
+                ?.creditsGrantedOnPaidWebhook,
+            );
+            const purchasedHours =
+              Number.isFinite(metadataHours) && metadataHours > 0
+                ? metadataHours
+                : Number(product.durationHours);
+            let refundHours = (purchasedHours * delta) / payment.amountCents;
             if (essayRefund && essayRefund.creditSlug) {
               const [creditProduct] = await tx
                 .select({ id: satProductsTable.id })

@@ -515,7 +515,7 @@ describe("client availability calendar", () => {
       {
         id: "session-michelle-sep19",
         title: "Michelle’s SAT Session with Xavier",
-        dateTime: "2026-09-19T11:00:00.000Z",
+        dateTime: "2027-09-19T11:00:00.000Z",
         timezone: "Asia/Dubai",
         durationMinutes: 60,
         bookingStatus: "confirmed",
@@ -651,7 +651,7 @@ describe("client availability calendar", () => {
       {
         id: "1cc3dea5-9532-4dc2-9cea-3d1e5d65d119",
         title: "Taito’s SAT Session with Eunice",
-        dateTime: "2026-10-02T12:00:00.000Z",
+        dateTime: "2027-10-02T12:00:00.000Z",
         timezone: "Asia/Tokyo",
         durationMinutes: 60,
         bookingStatus: "confirmed",
@@ -720,7 +720,7 @@ describe("client availability calendar", () => {
   });
 
   test("dedupes the same meeting and shows three upcoming booked sessions by default", () => {
-    const dates = ["2026-10-02", "2026-10-09", "2026-10-16", "2026-10-23"];
+    const dates = ["2027-10-02", "2027-10-09", "2027-10-16", "2027-10-23"];
     mocks.sessionsQuery.data = dates.flatMap((dateKey) => [
       {
         id: `tokyo-${dateKey}`,
@@ -754,14 +754,14 @@ describe("client availability calendar", () => {
 
     render(<BookingCard />);
 
-    expect(screen.getByText("Taito SAT 2026-10-02")).toBeTruthy();
-    expect(screen.getByText("Taito SAT 2026-10-09")).toBeTruthy();
-    expect(screen.getByText("Taito SAT 2026-10-16")).toBeTruthy();
-    expect(screen.queryByText("Taito SAT 2026-10-23")).toBeNull();
-    expect(screen.queryByText("Taito SAT 2026-10-02 ET")).toBeNull();
+    expect(screen.getByText("Taito SAT 2027-10-02")).toBeTruthy();
+    expect(screen.getByText("Taito SAT 2027-10-09")).toBeTruthy();
+    expect(screen.getByText("Taito SAT 2027-10-16")).toBeTruthy();
+    expect(screen.queryByText("Taito SAT 2027-10-23")).toBeNull();
+    expect(screen.queryByText("Taito SAT 2027-10-02 ET")).toBeNull();
     fireEvent.click(screen.getByTestId("session-list-show-more"));
-    expect(screen.getByText("Taito SAT 2026-10-23")).toBeTruthy();
-    expect(screen.queryByText("Taito SAT 2026-10-23 ET")).toBeNull();
+    expect(screen.getByText("Taito SAT 2027-10-23")).toBeTruthy();
+    expect(screen.queryByText("Taito SAT 2027-10-23 ET")).toBeNull();
   });
 
   test("shows Nika by first name at $150 an hour", () => {
@@ -819,7 +819,7 @@ describe("client availability calendar", () => {
       {
         id: "session-live",
         title: "Upcoming SAT session",
-        dateTime: "2026-10-09T16:00:00.000Z",
+        dateTime: "2027-10-09T16:00:00.000Z",
         timezone: "America/New_York",
         durationMinutes: 60,
         bookingStatus: "confirmed",
@@ -844,7 +844,7 @@ describe("client availability calendar", () => {
         fallbackSessions={[
           {
             id: "consult-untitled",
-            dateTime: "2026-10-21T22:05:00.000Z",
+            dateTime: "2027-10-21T22:05:00.000Z",
             timezone: "America/New_York",
             durationMinutes: 60,
             bookingStatus: "confirmed",
@@ -861,7 +861,7 @@ describe("client availability calendar", () => {
       {
         id: "neel-nika",
         title: "Neel’s College Consulting Session with Nika",
-        dateTime: "2026-10-21T22:05:00.000Z",
+        dateTime: "2027-10-21T22:05:00.000Z",
         timezone: "America/New_York",
         durationMinutes: 60,
         bookingStatus: "confirmed",
@@ -873,7 +873,7 @@ describe("client availability calendar", () => {
       {
         id: "neel-eunice",
         title: "Neel’s College Consulting Session with Eunice",
-        dateTime: "2026-10-22T20:00:00.000Z",
+        dateTime: "2027-10-22T20:00:00.000Z",
         timezone: "America/New_York",
         durationMinutes: 60,
         bookingStatus: "confirmed",
@@ -907,7 +907,7 @@ describe("client availability calendar", () => {
       {
         id: "michelle-sophia-lamas",
         title: "Michelle’s SAT Session with Sophia",
-        dateTime: "2026-11-20T17:00:00.000Z",
+        dateTime: "2027-11-20T17:00:00.000Z",
         timezone: "America/New_York",
         durationMinutes: 60,
         bookingStatus: "confirmed",
@@ -919,7 +919,7 @@ describe("client availability calendar", () => {
       {
         id: "michelle-xavier",
         title: "Michelle’s SAT Session with Xavier",
-        dateTime: "2026-11-15T17:00:00.000Z",
+        dateTime: "2027-11-15T17:00:00.000Z",
         timezone: "America/New_York",
         durationMinutes: 60,
         bookingStatus: "confirmed",

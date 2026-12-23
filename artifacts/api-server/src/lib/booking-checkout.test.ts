@@ -104,23 +104,23 @@ test("Sophia is an SAT client and prefers a per-tutor product when that row exis
     "forbidden",
   );
   assert.equal(checkoutAudienceForSlug(NEEL_DHARNI_USER_ID, "sat-xavier-90"), "forbidden");
-  const perTutor = product("sat-xavier-90", 1.5, 30_000);
+  const perTutor = product("sat-xavier-60", 1, 20_000);
   const selected = selectBookingCheckoutProduct({
     audience: "sat",
     tutorKey: "xavier",
     durationMinutes: 90,
     products: [...SHARED_SAT, perTutor],
   });
-  assert.equal(selected?.slug, "sat-xavier-90");
-  assert.equal(authoritativeCheckoutAmountCents(selected!), 30_000);
+  assert.equal(selected?.slug, "sat-xavier-60");
+  assert.equal(authoritativeCheckoutAmountCents(selected!), 20_000);
   assert.deepEqual(satCheckoutSlugCandidates("xavier", 90), [
-    "sat-xavier-90",
+    "sat-xavier-60",
     "sat-session-90",
   ]);
   assert.equal(isPerTutorSatSlug("sat-eunice-60"), true);
   assert.equal(isPerTutorSatSlug("sat-nika-60"), true);
   assert.equal(isPerTutorSatSlug("sat-sophia-lamas-60"), true);
-  assert.deepEqual(satCheckoutSlugCandidates("sophia-lamas", 90), ["sat-sophia-lamas-90"]);
+  assert.deepEqual(satCheckoutSlugCandidates("sophia-lamas", 90), ["sat-sophia-lamas-60"]);
   assert.equal(isPerTutorSatSlug("single-sat-session"), false);
   assert.equal(isPerTutorSatSlug("college-consulting-nika-hour"), false);
 });
@@ -128,13 +128,13 @@ test("Sophia is an SAT client and prefers a per-tutor product when that row exis
 test("Nika SAT checkout stays on sat-nika and consulting Nika stays at $100", () => {
   const satNika = [
     product("sat-nika-60", 1, 15_000),
-    product("sat-nika-90", 1.5, 22_500),
-    product("sat-nika-120", 2, 30_000),
+    product("sat-nika-5", 5, 75_000),
+    product("sat-nika-10", 10, 135_000),
   ];
   const cases = [
     [60, "sat-nika-60", 15_000],
-    [90, "sat-nika-90", 22_500],
-    [120, "sat-nika-120", 30_000],
+    [90, "sat-nika-60", 15_000],
+    [120, "sat-nika-60", 15_000],
   ] as const;
   for (const [minutes, slug, cents] of cases) {
     const selected = selectBookingCheckoutProduct({
@@ -155,7 +155,7 @@ test("Nika SAT checkout stays on sat-nika and consulting Nika stays at $100", ()
     }),
     null,
   );
-  assert.deepEqual(satCheckoutSlugCandidates("nika", 90), ["sat-nika-90"]);
+  assert.deepEqual(satCheckoutSlugCandidates("nika", 90), ["sat-nika-60"]);
   const consulting = selectBookingCheckoutProduct({
     audience: "consulting",
     tutorKey: "nika",

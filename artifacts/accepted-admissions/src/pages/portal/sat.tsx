@@ -27,10 +27,15 @@ import {
   canPurchaseOrBookSatCredits,
   isOffPlatformProgramClient,
   isSamaPostgradTestEmail,
+  scrollToPortalBooking,
   showsCollegeConsultingAccount,
   showsSelfServeSatCommerce,
   SOPHIA_SLEIMAN_SAT_USER_ID,
 } from "@/lib/portal-sat";
+import {
+  bookingSectionStartsCollapsed,
+  CollapsibleBookingSection,
+} from "@/components/collapsible-booking-section";
 import {
   type PaymentCreditBanner,
   paymentCreditBannerCopy,
@@ -69,7 +74,7 @@ type WiseCheckoutResult = {
   payeeEmail: string;
 };
 
-const SAT_TUTOR_SLUG = /^sat-(eunice|victoria|xavier|nika|sophia-lamas)-(60|90|120|10)$/;
+const SAT_TUTOR_SLUG = /^sat-(eunice|victoria|xavier|nika|sophia-lamas)-(60|5|10)$/;
 const SAT_HYBRID_SLUG = /^sat-complete-/;
 
 type PackageAllocation = { tutorKey: string; hours: number };
@@ -104,10 +109,60 @@ function satTutorKeyFromSlug(slug: string): string | null {
   return slug.match(SAT_TUTOR_SLUG)?.[1] ?? null;
 }
 
-function satOfferKind(product: Product): "single" | "package" | "length" {
+function satOfferKind(product: Product): "single" | "five" | "package" | "length" {
   if (product.durationHours === 10 || product.slug.endsWith("-10")) return "package";
+  if (product.durationHours === 5 || product.slug.endsWith("-5")) return "five";
   if (product.durationHours === 1 || product.slug.endsWith("-60")) return "single";
   return "length";
+}
+
+function stripeCardCheckoutTotalCents(subtotalCents: number): number {
+  if (subtotalCents <= 0) return 0;
+  return Math.ceil((subtotalCents + 30) / (1 - 0.029));
+}
+
+function formatUsdExact(cents: number): string {
+  return (cents / 100).toLocaleString(undefined, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function WiseMark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor">
+      <path d="M4.2 7.2h3.1l2.1 6.4 2.2-6.4h2.7l2.2 6.4 2.1-6.4h3.1L17.4 18h-3.2l-2.2-6.3L9.8 18H6.6L4.2 7.2Z" />
+    </svg>
+  );
+}
+
+function CheckoutFeeCompare({ subtotalCents, testId }: { subtotalCents: number; testId: string }) {
+  const stripeTotal = stripeCardCheckoutTotalCents(subtotalCents);
+  const fee = stripeTotal - subtotalCents;
+  return (
+    <div className="mt-3 grid gap-2 rounded-lg bg-muted/50 p-3 text-sm" data-testid={testId}>
+      <p>
+        <span className="font-medium">Wise:</span> {formatUsd(subtotalCents)}
+        <span className="text-muted-foreground"> · $0 fees · No additional checkout fees</span>
+      </p>
+      <p>
+        <span className="font-medium">Card (Stripe):</span> {formatUsd(subtotalCents)} + {formatUsdExact(fee)} fee
+        {" · "}
+        {formatUsdExact(stripeTotal)} total
+      </p>
+    </div>
+  );
+}
+
+function WisePayLabel({ busy }: { busy: boolean }) {
+  return (
+    <span className="inline-flex items-center justify-center gap-2">
+      <WiseMark />
+      {busy ? "Creating Wise order…" : "Pay with Wise · $0 fees"}
+    </span>
+  );
 }
 
 function SpecialtyTags({ tutorKey, testId }: { tutorKey: string; testId: string }) {
@@ -128,6 +183,7 @@ function satOfferTitle(product: Product): string {
   if (!satTutorKeyFromSlug(product.slug)) return portalCheckoutCopy(product.name);
   const kind = satOfferKind(product);
   if (kind === "package") return "10-Session Package (Save 10%)";
+  if (kind === "five") return "5-Hour Pack";
   if (kind === "single") return "Single Session";
   return portalCheckoutCopy(product.name);
 }
@@ -204,6 +260,16 @@ export default function PortalSat() {
     const nextQuery = params.toString();
     setLocation(nextQuery ? `${PORTAL_SAT_PURCHASE_HREF}?${nextQuery}` : PORTAL_SAT_PURCHASE_HREF, { replace: true });
   }, [location, setLocation]);
+
+  useEffect(() => {
+    if (userLoading || dashboard.isLoading) return;
+    if (typeof window === "undefined") return;
+    if (window.location.hash !== `#${PORTAL_BOOKING_SECTION_ID}`) return;
+    const timer = window.setTimeout(() => {
+      scrollToPortalBooking();
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [dashboard.isLoading, userLoading]);
 
   useEffect(() => {
     if (userLoading || dashboard.isLoading) return;
@@ -409,6 +475,11 @@ export default function PortalSat() {
   const sophiaSat =
     currentUser?.id === SOPHIA_SLEIMAN_SAT_USER_ID ||
     dashboard.data?.user?.id === SOPHIA_SLEIMAN_SAT_USER_ID;
+  const portalUserId = dashboard.data?.user?.id ?? currentUser?.id;
+  const bookingCollapsed = bookingSectionStartsCollapsed(portalUserId);
+  const bookingSectionTitle = collegeConsulting
+    ? "Pay and book a College Consulting session"
+    : "Pay and book a session with a tutor";
   const upcomingSat = uniqueListedSessions(
     (dashboard.data?.upcomingSessions ?? []).filter((session) => {
       if (!isLiveListedSession(session)) return false;
@@ -669,9 +740,7 @@ export default function PortalSat() {
                               detail: { sessionId: session.id },
                             }),
                           );
-                          document
-                            .getElementById(PORTAL_BOOKING_SECTION_ID)
-                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                          scrollToPortalBooking();
                         }}
                       >
                         <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Change time
@@ -818,6 +887,10 @@ export default function PortalSat() {
                                 Regular {formatUsd((product as Product & { regularPriceCents?: number }).regularPriceCents ?? product.totalPriceCents)}
                                 {" · "}save {formatUsd((product as Product & { savingsCents?: number }).savingsCents ?? 0)} with 10% off
                               </p>
+                              <CheckoutFeeCompare
+                                subtotalCents={product.totalPriceCents}
+                                testId={`portal-sat-fee-compare-${product.id}`}
+                              />
                               <div className="mt-4 grid gap-2">
                                 <Button
                                   className="w-full"
@@ -836,7 +909,7 @@ export default function PortalSat() {
                                   disabled={checkout.isPending || Boolean(wiseBusyProductId)}
                                   onClick={() => void startWiseCheckout(product.id)}
                                 >
-                                  {wiseBusyProductId === product.id ? "Creating Wise order…" : "Pay with Wise"}
+                                  <WisePayLabel busy={wiseBusyProductId === product.id} />
                                 </Button>
                               </div>
                             </div>
@@ -933,6 +1006,10 @@ export default function PortalSat() {
                             <p>Regular price: {formatUsd(quote.regularPriceCents)}</p>
                             <p>Package discount (10%): −{formatUsd(quote.savingsCents)}</p>
                             <p className="font-semibold">Total: {formatUsd(quote.packagePriceCents)}</p>
+                            <CheckoutFeeCompare
+                              subtotalCents={quote.packagePriceCents}
+                              testId="portal-sat-custom-fee-compare"
+                            />
                           </div>
                         ) : (
                           <p className="text-sm text-destructive">Choose two different tutors and 10 sessions total.</p>
@@ -951,7 +1028,7 @@ export default function PortalSat() {
                             data-testid="button-custom-package-wise"
                             onClick={() => quote && void startWiseCheckout("custom-package", { allocations })}
                           >
-                            Pay with Wise
+                            <WisePayLabel busy={Boolean(wiseBusyProductId)} />
                           </Button>
                         </div>
                       </div>
@@ -959,7 +1036,11 @@ export default function PortalSat() {
                   })()}
                   {Array.from(
                     products
-                      .filter((product) => !isEssayProductSlug(product.slug) && !SAT_HYBRID_SLUG.test(product.slug))
+                      .filter((product) =>
+                        !isEssayProductSlug(product.slug) &&
+                        !SAT_HYBRID_SLUG.test(product.slug) &&
+                        !/-(90|120)$/.test(product.slug),
+                      )
                       .reduce((groups, product) => {
                         const key = satTutorKeyFromSlug(product.slug) ?? product.slug;
                         const current = groups.get(key) ?? [];
@@ -1003,6 +1084,15 @@ export default function PortalSat() {
                                     {formatUsd(product.effectiveHourlyRateCents)}/hr · {formatUsd(product.totalPriceCents)} for 10 hours
                                   </p>
                                 ) : null}
+                                {kind === "five" ? (
+                                  <p className="mt-1 text-sm text-muted-foreground">
+                                    {formatUsd(product.effectiveHourlyRateCents)}/hr · {formatUsd(product.totalPriceCents)} for 5 hours
+                                  </p>
+                                ) : null}
+                                <CheckoutFeeCompare
+                                  subtotalCents={product.totalPriceCents}
+                                  testId={`portal-sat-fee-compare-${product.id}`}
+                                />
                                 <div className="mt-4 grid gap-2">
                                   <Button
                                     className="w-full"
@@ -1021,7 +1111,7 @@ export default function PortalSat() {
                                     disabled={checkout.isPending || Boolean(wiseBusyProductId)}
                                     onClick={() => void startWiseCheckout(product.id)}
                                   >
-                                    {wiseBusyProductId === product.id ? "Creating Wise order…" : "Pay with Wise"}
+                                    <WisePayLabel busy={wiseBusyProductId === product.id} />
                                   </Button>
                                 </div>
                               </div>
@@ -1038,13 +1128,15 @@ export default function PortalSat() {
               ) : null}
             </CardContent>
           </Card>
-          <BookingCard
-            collegeConsulting={collegeConsulting}
-            consultingCatalog={samaTrial && collegeConsulting}
-            initialRemainingHours={remainingHours}
-            initialPurchasedHours={purchasedHours}
-            fallbackSessions={upcomingSat}
-          />
+          <CollapsibleBookingSection collapsed={bookingCollapsed} title={bookingSectionTitle}>
+            <BookingCard
+              collegeConsulting={collegeConsulting}
+              consultingCatalog={samaTrial && collegeConsulting}
+              initialRemainingHours={remainingHours}
+              initialPurchasedHours={purchasedHours}
+              fallbackSessions={upcomingSat}
+            />
+          </CollapsibleBookingSection>
     </div>
   );
 }

@@ -47,27 +47,31 @@ function product(slug: string) {
 }
 
 test("per-tutor SAT catalog stores the standard rates", () => {
-  assert.equal(SAT_TUTOR_PRODUCTS.length, 20);
+  assert.equal(SAT_TUTOR_PRODUCTS.length, 15);
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "eunice").map((item) => item.totalPriceCents),
-    [15_000, 22_500, 30_000, 135_000],
+    [15_000, 75_000, 135_000],
   );
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "victoria").map((item) => item.totalPriceCents),
-    [13_000, 19_500, 26_000, 117_000],
+    [13_000, 65_000, 117_000],
   );
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "xavier").map((item) => item.totalPriceCents),
-    [20_000, 30_000, 40_000, 180_000],
+    [20_000, 100_000, 180_000],
   );
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "nika").map((item) => item.totalPriceCents),
-    [15_000, 22_500, 30_000, 135_000],
+    [15_000, 75_000, 135_000],
   );
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "sophia-lamas").map((item) => item.totalPriceCents),
-    [18_000, 27_000, 36_000, 162_000],
+    [18_000, 90_000, 162_000],
   );
+  assert.equal(product("sat-eunice-5").totalPriceCents, 75_000);
+  assert.equal(product("sat-xavier-5").totalPriceCents, 100_000);
+  assert.equal(product("sat-sophia-lamas-5").totalPriceCents, 90_000);
+  assert.equal(product("sat-nika-5").durationHours, 5);
   assert.equal(product("sat-eunice-10").totalPriceCents, 135_000);
   assert.equal(product("sat-eunice-10").effectiveHourlyRateCents, 13_500);
   assert.equal(product("sat-xavier-10").totalPriceCents, 180_000);
@@ -113,29 +117,25 @@ test("Xavier is $200 for Michelle and Sophia, and Eunice is $150 for every clien
   for (const user of [michelle, michelleEmail]) {
     assert.equal(displayedSatHourlyCents("xavier", user), 20_000);
     assert.equal(displayedSatPriceCents(product("sat-xavier-60"), user), 20_000);
-    assert.equal(displayedSatPriceCents(product("sat-xavier-90"), user), 30_000);
-    assert.equal(displayedSatPriceCents(product("sat-xavier-120"), user), 40_000);
+    assert.equal(displayedSatPriceCents(product("sat-xavier-5"), user), 100_000);
     assert.equal(displayedSatPriceCents(product("sat-xavier-10"), user), 180_000);
     assert.match(displayedSatDescription(product("sat-xavier-60"), user), /\$200\/hour/);
     assert.equal(displayedSatHourlyCents("eunice", user), 15_000);
     assert.equal(displayedSatPriceCents(product("sat-eunice-60"), user), 15_000);
-    assert.equal(displayedSatPriceCents(product("sat-eunice-90"), user), 22_500);
-    assert.equal(displayedSatPriceCents(product("sat-eunice-120"), user), 30_000);
+    assert.equal(displayedSatPriceCents(product("sat-eunice-5"), user), 75_000);
     assert.equal(displayedSatPriceCents(product("sat-eunice-10"), user), 135_000);
     assert.equal(displayedSatDescription(product("sat-eunice-60"), user), product("sat-eunice-60").description);
     assert.match(displayedSatDescription(product("sat-eunice-60"), user), /\$150\/hour/);
-    assert.equal(displayedSatPriceCents(product("sat-victoria-90"), user), 19_500);
+    assert.equal(displayedSatPriceCents(product("sat-victoria-5"), user), 65_000);
   }
 
   assert.equal(displayedSatHourlyCents("xavier", retiredMichelleEmail), 20_000);
   assert.equal(displayedSatPriceCents(product("sat-xavier-60"), retiredMichelleEmail), 20_000);
-  assert.equal(displayedSatPriceCents(product("sat-xavier-90"), retiredMichelleEmail), 30_000);
-  assert.equal(displayedSatPriceCents(product("sat-xavier-120"), retiredMichelleEmail), 40_000);
+  assert.equal(displayedSatPriceCents(product("sat-xavier-5"), retiredMichelleEmail), 100_000);
   assert.equal(allowsLegacySatPool("xavier", retiredMichelleEmail), false);
   assert.equal(displayedSatHourlyCents("xavier", sophia), 20_000);
   assert.equal(displayedSatPriceCents(product("sat-xavier-60"), sophia), 20_000);
-  assert.equal(displayedSatPriceCents(product("sat-xavier-90"), sophia), 30_000);
-  assert.equal(displayedSatPriceCents(product("sat-xavier-120"), sophia), 40_000);
+  assert.equal(displayedSatPriceCents(product("sat-xavier-5"), sophia), 100_000);
   assert.equal(displayedSatDescription(product("sat-xavier-60"), sophia), product("sat-xavier-60").description);
   assert.equal(allowsLegacySatPool("xavier", sophia), false);
   assert.equal(allowsLegacySatPool("xavier", michelle), true);
@@ -148,8 +148,7 @@ test("Nika SAT is $150 for Sophia and Michelle, and hidden from other clients", 
     assert.equal(canBookSatTutor("nika", user), true);
     assert.equal(displayedSatHourlyCents("nika", user), 15_000);
     assert.equal(displayedSatPriceCents(product("sat-nika-60"), user), 15_000);
-    assert.equal(displayedSatPriceCents(product("sat-nika-90"), user), 22_500);
-    assert.equal(displayedSatPriceCents(product("sat-nika-120"), user), 30_000);
+    assert.equal(displayedSatPriceCents(product("sat-nika-5"), user), 75_000);
     assert.equal(displayedSatPriceCents(product("sat-nika-10"), user), 135_000);
     assert.match(displayedSatDescription(product("sat-nika-60"), user), /with Nika at \$150\/hour/);
     assert.match(displayedSatDescription(product("sat-nika-10"), user), /\$135\/hour/);
@@ -276,8 +275,7 @@ test("Sophia's package hours debit on Nika and Xavier stays a separate $200 char
   });
   assert.equal(xavierFromPackage.ok, false);
   assert.equal(displayedSatPriceCents(product("sat-xavier-60"), sophia), 20_000);
-  assert.equal(displayedSatPriceCents(product("sat-xavier-90"), sophia), 30_000);
-  assert.equal(displayedSatPriceCents(product("sat-xavier-120"), sophia), 40_000);
+  assert.equal(displayedSatPriceCents(product("sat-xavier-5"), sophia), 100_000);
   assert.equal(
     displayedSatPriceCents(product("sat-xavier-60"), sophia),
     product("sat-xavier-60").totalPriceCents,
@@ -479,8 +477,7 @@ test("Sophia Lamas is a $180 SAT English offer for Michelle only", () => {
     assert.equal(canBookSatTutor("sophia-lamas", user), true);
     assert.equal(displayedSatHourlyCents("sophia-lamas", user), 18_000);
     assert.equal(displayedSatPriceCents(product("sat-sophia-lamas-60"), user), 18_000);
-    assert.equal(displayedSatPriceCents(product("sat-sophia-lamas-90"), user), 27_000);
-    assert.equal(displayedSatPriceCents(product("sat-sophia-lamas-120"), user), 36_000);
+    assert.equal(displayedSatPriceCents(product("sat-sophia-lamas-5"), user), 90_000);
     assert.equal(allowsLegacySatPool("sophia-lamas", user), false);
   }
   for (const user of [sophia, otherSatClient, retiredMichelleEmail, null]) {

@@ -374,12 +374,15 @@ import {
 import {
   SAT_TUTOR_PRODUCTS,
   SAT_TUTOR_PRODUCT_SLUGS,
+  SAT_TUTOR_CREDIT_SLUGS,
+  SAT_RETIRED_LENGTH_SLUGS,
   SOPHIA_SLEIMAN_SAT_USER_ID,
   allowsLegacySatPool,
   canBookSatTutor,
   displayedSatDescription,
   displayedSatHourlyCents,
   displayedSatPriceCents,
+  displayedSatBookingPriceCents,
   isLegacySharedSatSlug,
   isMichelleMakaremUser,
   isStandardSatTutorProduct,
@@ -461,6 +464,7 @@ import {
   stripeErrorMessage,
   voidHostedInvoice,
 } from "../lib/payment-service";
+import { stripeCheckoutCharge } from "../lib/stripe-card-fee";
 import {
   backfillPaidUncreditedPayments,
   listPaidUncreditedPayments,
@@ -4891,6 +4895,10 @@ async function ensureSatTutorProducts(): Promise<void> {
       })
       .where(eq(satProductsTable.id, stored.id));
   }
+  await db
+    .update(satProductsTable)
+    .set({ active: false, updatedAt: new Date() })
+    .where(inArray(satProductsTable.slug, [...SAT_RETIRED_LENGTH_SLUGS]));
 }
 
 async function listActiveSatTutorProducts() {
@@ -4916,7 +4924,7 @@ async function satCreditCatalog() {
     .select({ id: satProductsTable.id, slug: satProductsTable.slug })
     .from(satProductsTable)
     .where(
-      inArray(satProductsTable.slug, [...SAT_TUTOR_PRODUCT_SLUGS, ...ACCEPTED_SAT_CATALOG_SLUGS]),
+      inArray(satProductsTable.slug, [...SAT_TUTOR_CREDIT_SLUGS, ...ACCEPTED_SAT_CATALOG_SLUGS]),
     );
 }
 
@@ -10223,11 +10231,27 @@ router.post(
         return;
       }
     }
-    const chargeCents = packageQuote
+    const tuitionCents = packageQuote
       ? packageQuote.packagePriceCents
-      : !testCheckout && checkoutAudienceForSlug(req.appUser!.id, product.slug, req.appUser) === "sat"
-        ? displayedSatPriceCents(product, req.appUser)
-        : product.totalPriceCents;
+      : bookingIntent &&
+          !testCheckout &&
+          checkoutAudienceForSlug(req.appUser!.id, product.slug, req.appUser) === "sat" &&
+          satTutorKeyForSlug(product.slug)
+        ? displayedSatBookingPriceCents(
+            satTutorKeyForSlug(product.slug)!,
+            bookingIntent.durationMinutes,
+            req.appUser,
+          )
+        : !testCheckout && checkoutAudienceForSlug(req.appUser!.id, product.slug, req.appUser) === "sat"
+          ? displayedSatPriceCents(product, req.appUser)
+          : product.totalPriceCents;
+    const satCardCheckout =
+      !testCheckout && checkoutAudienceForSlug(req.appUser!.id, product.slug, req.appUser) === "sat";
+    const cardCharge = satCardCheckout ? stripeCheckoutCharge(tuitionCents) : null;
+    const chargeCents = cardCharge ? cardCharge.stripeTotalCents : tuitionCents;
+    const creditHours = bookingIntent
+      ? bookingIntent.durationMinutes / 60
+      : Number(product.durationHours);
     if (bookingIntent) {
       try {
         await assertDirectCheckoutSlotOpen(req.appUser!.id, bookingIntent);
@@ -10253,13 +10277,23 @@ router.post(
           description: product.name,
           clientName: req.appUser!.displayName,
           clientEmail: req.appUser!.email,
-          lineItems: [{
-            description: product.name,
-            quantity: 1,
-            unitPriceCents: chargeCents,
-            productId: product.id,
-          }],
-          subtotalCents: chargeCents,
+          lineItems: [
+            {
+              description: product.name,
+              quantity: 1,
+              unitPriceCents: tuitionCents,
+              productId: product.id,
+            },
+            ...(cardCharge && cardCharge.stripeFeeCents > 0
+              ? [{
+                  description: "Card processing fee",
+                  quantity: 1,
+                  unitPriceCents: cardCharge.stripeFeeCents,
+                  productId: product.id,
+                }]
+              : []),
+          ],
+          subtotalCents: tuitionCents,
           totalCents: chargeCents,
           createdBy: req.appUser!.id,
         })
@@ -10279,9 +10313,11 @@ router.post(
             offer: product.slug,
             owner: "accepted_admissions",
             customerEmail: req.appUser!.email,
-            creditsGrantedOnPaidWebhook: product.durationHours,
+            creditsGrantedOnPaidWebhook: creditHours,
             catalogPriceCents: product.totalPriceCents,
-            clientPriceOverride: chargeCents !== product.totalPriceCents,
+            tuitionSubtotalCents: tuitionCents,
+            stripeFeeCents: cardCharge?.stripeFeeCents ?? 0,
+            clientPriceOverride: tuitionCents !== product.totalPriceCents,
             ...(packageQuote
               ? {
                   packageAllocations: compactPackageAllocations(packageQuote.allocations),
@@ -10328,7 +10364,8 @@ router.post(
         paymentId: payment.id,
         successUrl,
         cancelUrl,
-        unitAmountCents: chargeCents,
+        unitAmountCents: tuitionCents,
+        stripeFeeCents: cardCharge?.stripeFeeCents ?? 0,
         expiresAtUnix: holdExpiresAt ? checkoutHoldExpiresAtUnix(holdExpiresAt) : undefined,
         extraMetadata: packageQuote
           ? { package_allocations: JSON.stringify(compactPackageAllocations(packageQuote.allocations)) }
