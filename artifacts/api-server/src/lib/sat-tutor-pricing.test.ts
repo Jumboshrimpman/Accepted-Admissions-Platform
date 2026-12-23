@@ -19,6 +19,8 @@ import {
   satDebitPlan,
   satSpendableHours,
   satTutorKeyForName,
+  satTutorSpecialtyTags,
+  withSatTutorSpecialtyTags,
 } from "./sat-tutor-pricing.ts";
 
 const michelle = {
@@ -556,4 +558,16 @@ test("Michelle's $150 Nika checkout uses price_data; her Eunice checkout keeps t
       },
     );
   }
+});
+
+test("SAT specialty tags mark Xavier as math and Eunice and Nika as English", () => {
+  assert.deepEqual(satTutorSpecialtyTags("xavier"), ["SAT Math"]);
+  assert.deepEqual(satTutorSpecialtyTags("eunice"), ["SAT English", "English Learning"]);
+  assert.deepEqual(satTutorSpecialtyTags("nika"), ["SAT English", "English Learning"]);
+  assert.deepEqual(satTutorSpecialtyTags("victoria"), []);
+  assert.deepEqual(withSatTutorSpecialtyTags(["SAT", "Math"], "xavier"), ["SAT", "Math", "SAT Math"]);
+  assert.deepEqual(
+    withSatTutorSpecialtyTags(["SAT", "SAT Math"], "xavier"),
+    ["SAT", "SAT Math"],
+  );
 });

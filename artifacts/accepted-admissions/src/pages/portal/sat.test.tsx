@@ -244,6 +244,11 @@ describe("portal SAT book/pay", () => {
     expect(screen.getByTestId("portal-sat-offer-prod-xavier-60").textContent).toContain("Single Session");
     expect(screen.getByTestId("portal-sat-offer-prod-xavier-10").textContent).toContain("10-Session Package (Save 10%)");
     expect(screen.getByTestId("portal-sat-offer-prod-xavier-10").textContent).toContain("$1,800");
+    expect(screen.getByTestId("portal-sat-offer-tags-prod-xavier-10").textContent).toContain("SAT Math");
+    expect(screen.getByTestId("portal-sat-tutor-tags-xavier").textContent).toContain("SAT Math");
+    expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-eunice").textContent).toContain("SAT Math");
+    expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-eunice").textContent).toContain("SAT English");
+    expect(screen.getByTestId("portal-sat-custom-tags-one").textContent).toMatch(/SAT Math|SAT English/);
     expect(screen.getByTestId("button-portal-sat-checkout-prod-xavier-60").textContent).toContain("Pay by Card (Stripe)");
     expect(screen.getByTestId("button-portal-sat-wise-prod-xavier-10").textContent).toContain("Pay with Wise");
     expect(screen.getByTestId("portal-sat-hybrid-packages").textContent).toContain("Complete SAT (6 Xavier + 4 Eunice)");

@@ -631,6 +631,13 @@
       "when": 1792892000000,
       "tag": "0096_wise_order_auto_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1792893000000,
+      "tag": "0097_sat_tutor_specialty_tags",
+      "breakpoints": true
     }
   ]
 }

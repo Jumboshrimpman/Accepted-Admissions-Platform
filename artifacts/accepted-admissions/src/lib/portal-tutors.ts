@@ -13,6 +13,17 @@ type TutorInput = {
 
 const KNOWN_TUTOR_FIRST_NAMES = new Set(["eunice", "nika", "xavier"]);
 
+const SAT_SPECIALTY_BY_FIRST_NAME: Record<string, string> = {
+  xavier: "SAT Math",
+  eunice: "SAT English · English Learning",
+  nika: "SAT English · English Learning",
+};
+
+function knownTutorSpecialty(name: string): string | null {
+  const first = name.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+  return SAT_SPECIALTY_BY_FIRST_NAME[first] ?? null;
+}
+
 function subjectSpecialty(value: string | null | undefined): string | null {
   const text = value?.trim() ?? "";
   if (!text) return null;
@@ -49,6 +60,7 @@ function resolveSpecialty(
   subject?: string | null,
 ): string {
   return (
+    knownTutorSpecialty(tutor.name ?? "") ??
     subjectSpecialty(subject) ??
     subjectSpecialty(tutor.specialty) ??
     (tutor.specialty?.trim() && tutor.specialty !== "Assigned tutor"
@@ -93,8 +105,8 @@ function addTutor(
 }
 
 const TAITO_PROGRAM_TUTORS: PortalTutor[] = [
-  { id: "eunice-chon", name: "Eunice Chon", specialty: "SAT" },
-  { id: "nika-raiffe", name: "Nika Raiffe", specialty: "English" },
+  { id: "eunice-chon", name: "Eunice Chon", specialty: "SAT English · English Learning" },
+  { id: "nika-raiffe", name: "Nika Raiffe", specialty: "SAT English · English Learning" },
 ];
 
 export function portalTutorRosterKey(tutor: Pick<PortalTutor, "id" | "name">): string {

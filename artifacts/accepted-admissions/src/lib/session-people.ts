@@ -52,7 +52,11 @@ export function assignmentSubjectOptions(tutorSubjects: string[] = []): string[]
   };
   add("SAT");
   add("IELTS");
-  for (const subject of tutorSubjects) add(subject);
+  const specialtyTags = new Set(["sat math", "sat english", "english learning"]);
+  for (const subject of tutorSubjects) {
+    if (specialtyTags.has(subject.trim().toLowerCase())) continue;
+    add(subject);
+  }
   return options;
 }
 

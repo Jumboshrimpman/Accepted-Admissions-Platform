@@ -72,6 +72,10 @@ test("assignment subjects always include SAT and IELTS and fold English into IEL
     "IELTS",
     "College admissions",
   ]);
+  assert.deepEqual(
+    assignmentSubjectOptions(["SAT", "Math", "SAT Math", "SAT English", "English Learning"]),
+    ["SAT", "IELTS", "Math"],
+  );
 });
 
 test("People hides the superseded Xavier grant and an inactive typo profile", () => {

@@ -3,6 +3,7 @@ import { ArrowRight, Linkedin, UserRound } from "lucide-react";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { PublicSiteShell, fetchPublicJson, resolvePublicMediaUrl } from "@/components/public-site-shell";
+import { satTutorSpecialtyTagsForName } from "@/lib/sat-tutor-tags";
 
 export type Tutor = {
   id: string;
@@ -269,6 +270,21 @@ export function OurTeamContent({
                 <h2 className="mt-2 text-2xl font-semibold leading-tight tracking-tight sm:text-[1.65rem]">
                   {tutor.name || "Accepted Admissions tutor"}
                 </h2>
+                {satTutorSpecialtyTagsForName(tutor.name).length > 0 ? (
+                  <div
+                    className="mt-2 flex flex-wrap gap-1.5"
+                    data-testid={`team-specialty-${tutor.id}`}
+                  >
+                    {satTutorSpecialtyTagsForName(tutor.name).map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-full border border-white/40 px-2 py-0.5 text-[0.7rem] font-medium text-white/95"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
                 {tutor.biography && (
                   <p className="mt-3 max-h-[9.5rem] overflow-hidden text-sm leading-relaxed text-white/92 sm:text-[0.95rem]">
                     {tutor.biography}

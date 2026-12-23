@@ -37,6 +37,31 @@ import { VICTORIA_BOOKING_ENABLED } from "./victoria-booking.ts";
 export const SAT_TUTOR_KEYS = ["eunice", "victoria", "xavier", "nika", "sophia-lamas"] as const;
 export type SatTutorKey = (typeof SAT_TUTOR_KEYS)[number];
 
+/** Public specialty tags shown on SAT pricing cards and tutor listings. */
+export const SAT_TUTOR_SPECIALTY_TAGS: Partial<Record<SatTutorKey, readonly string[]>> = {
+  xavier: ["SAT Math"],
+  eunice: ["SAT English", "English Learning"],
+  nika: ["SAT English", "English Learning"],
+};
+
+export function satTutorSpecialtyTags(tutorKey: string | null | undefined): string[] {
+  if (!tutorKey || !(SAT_TUTOR_KEYS as readonly string[]).includes(tutorKey)) return [];
+  return [...(SAT_TUTOR_SPECIALTY_TAGS[tutorKey as SatTutorKey] ?? [])];
+}
+
+export function withSatTutorSpecialtyTags(
+  subjects: readonly string[] | null | undefined,
+  tutorKey: string | null | undefined,
+): string[] {
+  const next = [...(subjects ?? [])];
+  for (const tag of satTutorSpecialtyTags(tutorKey)) {
+    if (!next.some((subject) => subject.trim().toLowerCase() === tag.toLowerCase())) {
+      next.push(tag);
+    }
+  }
+  return next;
+}
+
 /** Sophia Sleiman. Nika's SAT portal also includes Michelle and Sama's test student. */
 export const SOPHIA_SLEIMAN_SAT_USER_ID = "bf530aa6-faaa-43df-b3cf-140026f3313e";
 

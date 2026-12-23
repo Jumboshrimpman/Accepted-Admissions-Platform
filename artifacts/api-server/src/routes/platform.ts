@@ -389,6 +389,7 @@ import {
   satTutorHourSlug,
   satTutorKeyForName,
   satTutorKeyForSlug,
+  withSatTutorSpecialtyTags,
   satTutorProductSortKey,
   isSatBundleHours,
   satBundleHourlyCents,
@@ -1882,7 +1883,7 @@ async function ensureUpgradeSeedData(): Promise<void> {
         photoUrl: APPROVED_PUBLIC_TEAM_PORTRAITS["Xavier Morales"],
         photoAltText: "Xavier Morales, SAT and Math Tutor",
         biography: XAVIER_PUBLIC_BIOGRAPHY,
-        subjects: ["SAT", "Math"],
+        subjects: ["SAT", "Math", "SAT Math"],
         linkedinUrl: "https://www.linkedin.com/in/xavier-morales-8830821a5/",
         publicApproved: true,
         calendarStatus: "disconnected",
@@ -1895,7 +1896,7 @@ async function ensureUpgradeSeedData(): Promise<void> {
         photoUrl: APPROVED_PUBLIC_TEAM_PORTRAITS["Eunice Chon"],
         photoAltText: "Eunice Chon, Scholarship Tutor",
         biography: EUNICE_PUBLIC_BIOGRAPHY,
-        subjects: ["SAT", "Scholarships", "College admissions"],
+        subjects: ["SAT", "Scholarships", "College admissions", "SAT English", "English Learning"],
         // Left null: the previously published LinkedIn URL no longer resolves (0085).
         publicApproved: true,
         calendarStatus: "disconnected",
@@ -1907,7 +1908,7 @@ async function ensureUpgradeSeedData(): Promise<void> {
         title: "Admissions Tutor",
         photoUrl: APPROVED_PUBLIC_TEAM_PORTRAITS["Nika Raiffe"],
         photoAltText: "Nika Raiffe, Admissions Tutor",
-        subjects: ["College admissions"],
+        subjects: ["College admissions", "SAT English", "English Learning"],
         linkedinUrl: "https://www.linkedin.com/in/nika-raiffe",
         publicApproved: true,
         biography: NIKA_PUBLIC_BIOGRAPHY,
@@ -2185,7 +2186,7 @@ async function ensureUpgradeSeedData(): Promise<void> {
   await db
     .update(tutorProfilesTable)
     .set({
-      subjects: ["SAT", "Scholarships", "College admissions"],
+      subjects: ["SAT", "Scholarships", "College admissions", "SAT English", "English Learning"],
       bookingEligible: true,
       updatedAt: new Date(),
     })
@@ -2199,6 +2200,23 @@ async function ensureUpgradeSeedData(): Promise<void> {
         ),
       ),
     );
+
+  const specialtyProfiles = await db
+    .select({
+      id: tutorProfilesTable.id,
+      name: tutorProfilesTable.name,
+      subjects: tutorProfilesTable.subjects,
+    })
+    .from(tutorProfilesTable);
+  for (const profile of specialtyProfiles) {
+    const tutorKey = satTutorKeyForName(profile.name);
+    const subjects = withSatTutorSpecialtyTags(profile.subjects, tutorKey);
+    if (subjects.length === (profile.subjects?.length ?? 0)) continue;
+    await db
+      .update(tutorProfilesTable)
+      .set({ subjects, updatedAt: new Date() })
+      .where(eq(tutorProfilesTable.id, profile.id));
+  }
 
   const seededTutors = await db
     .select({
@@ -6826,8 +6844,11 @@ router.get("/public/tutors", async (_req, res): Promise<void> => {
       })
       .map((tutor) => ({
         ...tutor,
-        subjects: tutor.subjects.filter(
-          (subject) => subject.trim().toLowerCase() !== "college consulting",
+        subjects: withSatTutorSpecialtyTags(
+          tutor.subjects.filter(
+            (subject) => subject.trim().toLowerCase() !== "college consulting",
+          ),
+          satTutorKeyForName(tutor.name),
         ),
         photoUrl: publicTeamPortrait(tutor.name, tutor.photoUrl),
       })),
@@ -8714,9 +8735,12 @@ router.get("/booking/tutors", async (req: AuthedRequest, res): Promise<void> => 
         : [];
       const connected = tutor.calendarStatus === "connected";
       const comingSoon = sophiaVictoriaComingSoon(tutor, req.appUser?.id);
-      const subjects = tutor.subjects.some((subject) => subject.toLowerCase() === "sat")
-        ? tutor.subjects
-        : ["SAT", ...tutor.subjects];
+      const subjects = withSatTutorSpecialtyTags(
+        tutor.subjects.some((subject) => subject.toLowerCase() === "sat")
+          ? tutor.subjects
+          : ["SAT", ...tutor.subjects],
+        tutorKey,
+      );
       return {
         ...publicTutor,
         name: personFirstName(tutor.name),

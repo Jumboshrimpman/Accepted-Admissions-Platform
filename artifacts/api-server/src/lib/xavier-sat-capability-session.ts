@@ -226,7 +226,7 @@ async function resolveXavierUser(options: XavierSatCapabilitySeedOptions) {
         email: profileEmail,
         name: "Xavier Morales",
         title: "SAT & Math Tutor",
-        subjects: ["SAT", "Math"],
+        subjects: ["SAT", "Math", "SAT Math"],
         bookingEligible: true,
         publicApproved: true,
       })

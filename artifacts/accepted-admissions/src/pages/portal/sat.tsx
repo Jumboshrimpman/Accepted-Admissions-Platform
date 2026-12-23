@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { BookingCard } from "@/pages/portal/booking-card";
 import { EssayEditingOffer, EssayRequestsPanel, isEssayProductSlug } from "@/components/essay-editing-panel";
 import { portalCheckoutCopy } from "@/lib/consulting-tutor-display";
+import { satTutorSpecialtyTags } from "@/lib/sat-tutor-tags";
 import {
   PORTAL_BEGIN_RESCHEDULE_EVENT,
   PORTAL_BOOKING_SECTION_ID,
@@ -107,6 +108,20 @@ function satOfferKind(product: Product): "single" | "package" | "length" {
   if (product.durationHours === 10 || product.slug.endsWith("-10")) return "package";
   if (product.durationHours === 1 || product.slug.endsWith("-60")) return "single";
   return "length";
+}
+
+function SpecialtyTags({ tutorKey, testId }: { tutorKey: string; testId: string }) {
+  const tags = satTutorSpecialtyTags(tutorKey);
+  if (tags.length === 0) return null;
+  return (
+    <div className="mt-2 flex flex-wrap gap-1.5" data-testid={testId}>
+      {tags.map((tag) => (
+        <Badge key={tag} variant="outline" className="rounded-full text-xs">
+          {tag}
+        </Badge>
+      ))}
+    </div>
+  );
 }
 
 function satOfferTitle(product: Product): string {
@@ -785,6 +800,18 @@ export default function PortalSat() {
                           .map((product) => (
                             <div key={product.id} className="rounded-xl border p-4" data-testid={`portal-sat-offer-${product.id}`}>
                               <p className="font-semibold">{product.name}</p>
+                              <div className="mt-2 flex flex-wrap gap-1.5" data-testid={`portal-sat-hybrid-tags-${product.id}`}>
+                                {(product.slug.includes("eunice")
+                                  ? ["xavier", "eunice"]
+                                  : ["xavier", "sophia-lamas"]
+                                ).flatMap((tutorKey) =>
+                                  satTutorSpecialtyTags(tutorKey).map((tag) => (
+                                    <Badge key={`${tutorKey}-${tag}`} variant="outline" className="rounded-full text-xs">
+                                      {tag}
+                                    </Badge>
+                                  )),
+                                )}
+                              </div>
                               <p className="mt-2 text-sm text-muted-foreground">{product.description}</p>
                               <p className="mt-3 font-display text-3xl">{formatUsd(product.totalPriceCents)}</p>
                               <p className="mt-1 text-sm text-muted-foreground">
@@ -840,6 +867,8 @@ export default function PortalSat() {
                           Working with multiple tutors? Choose how many sessions you'd like with each tutor.
                         </p>
                         <div className="grid gap-3 md:grid-cols-2">
+                          <SpecialtyTags tutorKey={tutorOne} testId="portal-sat-custom-tags-one" />
+                          <SpecialtyTags tutorKey={tutorTwo} testId="portal-sat-custom-tags-two" />
                           <label className="text-sm font-medium">
                             Tutor 1
                             <select
@@ -849,7 +878,11 @@ export default function PortalSat() {
                               onChange={(event) => setCustomTutorOne(event.target.value)}
                             >
                               {tutorChoices.map((tutor) => (
-                                <option key={tutor.key} value={tutor.key}>{tutor.label}</option>
+                                <option key={tutor.key} value={tutor.key}>
+                                  {satTutorSpecialtyTags(tutor.key).length > 0
+                                    ? `${tutor.label} · ${satTutorSpecialtyTags(tutor.key).join(" · ")}`
+                                    : tutor.label}
+                                </option>
                               ))}
                             </select>
                           </label>
@@ -874,7 +907,11 @@ export default function PortalSat() {
                               onChange={(event) => setCustomTutorTwo(event.target.value)}
                             >
                               {tutorChoices.map((tutor) => (
-                                <option key={tutor.key} value={tutor.key}>{tutor.label}</option>
+                                <option key={tutor.key} value={tutor.key}>
+                                  {satTutorSpecialtyTags(tutor.key).length > 0
+                                    ? `${tutor.label} · ${satTutorSpecialtyTags(tutor.key).join(" · ")}`
+                                    : tutor.label}
+                                </option>
                               ))}
                             </select>
                           </label>
@@ -938,16 +975,26 @@ export default function PortalSat() {
                     return (
                       <div key={groupKey} className="space-y-3" data-testid={`portal-sat-tutor-${groupKey}`}>
                         {tutorLabel ? <h3 className="font-semibold">{tutorLabel}</h3> : null}
+                        {satTutorKeyFromSlug(sorted[0]?.slug ?? "") ? (
+                          <SpecialtyTags
+                            tutorKey={satTutorKeyFromSlug(sorted[0]?.slug ?? "")!}
+                            testId={`portal-sat-tutor-tags-${groupKey}`}
+                          />
+                        ) : null}
                         <div className="grid gap-3 md:grid-cols-2">
                           {sorted.map((product) => {
                             const credits = formatPrepaidCreditCount(product.durationHours);
                             const kind = satOfferKind(product);
+                            const tutorKey = satTutorKeyFromSlug(product.slug);
                             return (
                               <div key={product.id} className="rounded-xl border p-4" data-testid={`portal-sat-offer-${product.id}`}>
                                 <div className="flex items-start justify-between gap-2">
                                   <p className="font-semibold">{satOfferTitle(product)}</p>
                                   <Badge variant="secondary">{credits} credit{credits === "1" ? "" : "s"}</Badge>
                                 </div>
+                                {tutorKey ? (
+                                  <SpecialtyTags tutorKey={tutorKey} testId={`portal-sat-offer-tags-${product.id}`} />
+                                ) : null}
                                 <p className="mt-1 text-sm text-muted-foreground">{portalCheckoutCopy(product.name)}</p>
                                 <p className="mt-2 text-sm text-muted-foreground">{portalCheckoutCopy(product.description)}</p>
                                 <p className="mt-3 font-display text-3xl">{formatUsd(product.totalPriceCents)}</p>
