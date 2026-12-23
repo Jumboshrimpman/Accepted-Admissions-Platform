@@ -62,7 +62,7 @@ export const DEFAULT_HOME_CONTENT: HomeContent = {
       "Admissions guidance, IELTS support, or another request starts with a private inquiry—not checkout.",
     satServiceTitle: "SAT tutoring",
     satServiceBlurb:
-      "Explore the current one-session offer, review what happens after checkout, and meet the team to learn about our tutors.",
+      "Explore single SAT sessions and 10-session packages (save 10%), review what happens after checkout, and meet the team to learn about our tutors.",
     guidanceServiceTitle: "Broader guidance",
     guidanceServiceBlurb:
       "If you are exploring admissions planning, IELTS support, or a different need, share the context privately. We will review it before discussing fit.",
@@ -78,7 +78,7 @@ export const DEFAULT_SAT_CONTENT: SatContent = {
       "One-on-one SAT tutoring with the Accepted Admissions team. Sign in to your client portal to view current pricing and purchase prepaid session credits.",
     sections: [
       "Sign in to view SAT tutoring pricing and purchase prepaid session credits.",
-      "After a verified Stripe payment, use credits to schedule with our SAT tutors in the client portal.",
+      "After payment clears, use credits to schedule with our SAT tutors in the client portal. Single sessions and 10-session packages (save 10%) are available.",
     ],
   },
 };

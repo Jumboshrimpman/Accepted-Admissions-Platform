@@ -35,7 +35,7 @@ const mocks = vi.hoisted(() => ({
           id: "sat-1",
           subject: "SAT",
           title: "Michelle’s SAT Session with Xavier",
-          dateTime: "2026-10-02T16:00:00.000Z",
+          dateTime: "2027-10-02T16:00:00.000Z",
           timezone: "America/New_York",
           durationMinutes: 60,
           tutor: { name: "Xavier Morales" },
@@ -44,7 +44,7 @@ const mocks = vi.hoisted(() => ({
           id: "sat-tokyo",
           subject: "SAT",
           title: "Taito SAT with Eunice",
-          dateTime: "2026-10-02T12:00:00.000Z",
+          dateTime: "2027-10-02T12:00:00.000Z",
           timezone: "Asia/Tokyo",
           durationMinutes: 60,
           tutor: { name: "Eunice Chon" },
@@ -53,7 +53,7 @@ const mocks = vi.hoisted(() => ({
           id: "sat-cancelled",
           subject: "SAT",
           title: "SAT capability test — Xavier",
-          dateTime: "2026-09-07T20:00:00.000Z",
+          dateTime: "2027-09-07T20:00:00.000Z",
           timezone: "America/New_York",
           durationMinutes: 60,
           bookingStatus: "cancelled",
@@ -156,6 +156,44 @@ beforeEach(() => {
             totalPriceCents: 130000,
             effectiveHourlyRateCents: 13000,
           },
+          {
+            id: "prod-eunice-60",
+            slug: "sat-eunice-60",
+            name: "SAT 1 hour with Eunice",
+            description: "One prepaid 60-minute SAT tutoring credit with Eunice at $130/hour.",
+            durationHours: 1,
+            totalPriceCents: 13000,
+            effectiveHourlyRateCents: 13000,
+          },
+          {
+            id: "prod-xavier-60",
+            slug: "sat-xavier-60",
+            name: "SAT 1 hour with Xavier",
+            description: "One prepaid 60-minute SAT tutoring credit with Xavier at $200/hour.",
+            durationHours: 1,
+            totalPriceCents: 20000,
+            effectiveHourlyRateCents: 20000,
+          },
+          {
+            id: "prod-xavier-10",
+            slug: "sat-xavier-10",
+            name: "SAT 10-session package with Xavier",
+            description: "Ten prepaid 60-minute SAT tutoring credits with Xavier at $180/hour. Save 10% with this 10-session package.",
+            durationHours: 10,
+            totalPriceCents: 180000,
+            effectiveHourlyRateCents: 18000,
+          },
+          {
+            id: "prod-hybrid-eunice",
+            slug: "sat-complete-xavier-eunice-10",
+            name: "Complete SAT (6 Xavier + 4 Eunice)",
+            description: "Ten prepaid SAT sessions: 6 Xavier + 4 Eunice. Save 10% with this hybrid package.",
+            durationHours: 10,
+            totalPriceCents: 154800,
+            effectiveHourlyRateCents: 15480,
+            regularPriceCents: 172000,
+            savingsCents: 17200,
+          },
         ],
       };
     }),
@@ -202,6 +240,23 @@ describe("portal SAT book/pay", () => {
     expect(screen.getByTestId("portal-sat-offer-prod-1").textContent).toContain("1 credit");
     expect(screen.getByTestId("portal-sat-offer-prod-10").textContent).toContain("$1,300");
     expect(screen.getByTestId("portal-sat-offer-prod-10").textContent).toContain("10 credits");
+    expect(screen.getByTestId("portal-sat-rate-note").textContent).toMatch(/Standard 2027 rates apply/);
+    expect(screen.getByTestId("portal-sat-offer-prod-xavier-60").textContent).toContain("Single Session");
+    expect(screen.getByTestId("portal-sat-offer-prod-xavier-10").textContent).toContain("10-Session Package (Save 10%)");
+    expect(screen.getByTestId("portal-sat-offer-prod-xavier-10").textContent).toContain("$1,800");
+    expect(screen.getByTestId("button-portal-sat-checkout-prod-xavier-60").textContent).toContain("Pay by Card (Stripe)");
+    expect(screen.getByTestId("button-portal-sat-wise-prod-xavier-10").textContent).toContain("Pay with Wise");
+    expect(screen.getByTestId("portal-sat-hybrid-packages").textContent).toContain("Complete SAT (6 Xavier + 4 Eunice)");
+    expect(screen.getByTestId("portal-sat-offer-prod-hybrid-eunice").textContent).toContain("$1,548");
+    expect(screen.getByTestId("portal-sat-custom-package").textContent).toContain("Customize your package");
+    expect(screen.getByTestId("portal-sat-custom-package").textContent).toMatch(
+      /Working with multiple tutors/,
+    );
+    fireEvent.change(screen.getByTestId("select-custom-tutor-one"), { target: { value: "xavier" } });
+    fireEvent.change(screen.getByTestId("select-custom-tutor-two"), { target: { value: "eunice" } });
+    fireEvent.change(screen.getByTestId("input-custom-hours-one"), { target: { value: "6" } });
+    fireEvent.change(screen.getByTestId("input-custom-hours-two"), { target: { value: "4" } });
+    expect(screen.getByTestId("portal-sat-custom-quote").textContent).toContain("$1,548");
     expect(screen.queryByTestId("portal-sat-offer-prod-test")).toBeNull();
     expect(screen.queryByText(/^test$/)).toBeNull();
     expect(screen.getByTestId("portal-sat-upcoming")).toBeTruthy();
@@ -213,6 +268,64 @@ describe("portal SAT book/pay", () => {
     expect(screen.queryByText("Cancelled SAT Session")).toBeNull();
     expect(screen.queryByText("SAT capability test — Xavier")).toBeNull();
     expect(screen.queryByText(/Finance/i)).toBeNull();
+  });
+
+  test("creates a pending Wise order and shows payment instructions without granting credits", async () => {
+    const wiseBodies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes("/api/credits")) {
+          return {
+            ok: true,
+            json: async () => ({ remainingHours: 0, purchasedHours: 0, usedHours: 0 }),
+          };
+        }
+        if (url.includes("/api/payments/wise-checkout")) {
+          wiseBodies.push(JSON.parse(String(init?.body ?? "{}")));
+          return {
+            ok: true,
+            json: async () => ({
+              orderId: "wise-1",
+              referenceCode: "WISE-TESTCODE",
+              amountCents: 180000,
+              durationHours: 10,
+              productName: "SAT 10-session package with Xavier",
+              instructions:
+                "Pay Accepted Admissions $1,800.00 via Wise. Send the payment to admin@acceptedadmissions.org and include your order reference WISE-TESTCODE. Tutoring credits will be added to your portal as soon as payment clears.",
+              payeeEmail: "admin@acceptedadmissions.org",
+            }),
+          };
+        }
+        return {
+          ok: true,
+          json: async () => [
+            {
+              id: "prod-xavier-10",
+              slug: "sat-xavier-10",
+              name: "SAT 10-session package with Xavier",
+              description: "Ten prepaid hours with Xavier.",
+              durationHours: 10,
+              totalPriceCents: 180000,
+              effectiveHourlyRateCents: 18000,
+            },
+          ],
+        };
+      }),
+    );
+
+    render(<PortalSat />);
+    fireEvent.click(await screen.findByTestId("button-portal-sat-wise-prod-xavier-10"));
+    expect(await screen.findByTestId("portal-sat-wise-instructions")).toBeTruthy();
+    expect(screen.getByTestId("portal-sat-wise-instructions").textContent).toContain("WISE-TESTCODE");
+    expect(screen.getByTestId("portal-sat-wise-instructions").textContent).toContain(
+      "admin@acceptedadmissions.org",
+    );
+    expect(screen.getByTestId("portal-sat-wise-instructions").textContent).toMatch(
+      /credits will be added to your portal as soon as payment clears/i,
+    );
+    expect(wiseBodies).toEqual([{ productId: "prod-xavier-10" }]);
   });
 
   test("shows upcoming SAT times in the client's Asia/Dubai timezone", async () => {
@@ -248,7 +361,7 @@ describe("portal SAT book/pay", () => {
   });
 
   test("dedupes duplicate SAT meetings and collapses past the next three", () => {
-    const dates = ["2026-10-02", "2026-10-09", "2026-10-16", "2026-10-23", "2026-10-30"];
+    const dates = ["2027-10-02", "2027-10-09", "2027-10-16", "2027-10-23", "2027-10-30"];
     mocks.dashboard.data.upcomingSessions = dates.flatMap((dateKey) => [
       {
         id: `tokyo-${dateKey}`,
@@ -270,15 +383,15 @@ describe("portal SAT book/pay", () => {
       },
     ]);
     render(<PortalSat />);
-    expect(screen.getByTestId("portal-sat-upcoming-tokyo-2026-10-02")).toBeTruthy();
-    expect(screen.getByTestId("portal-sat-upcoming-tokyo-2026-10-09")).toBeTruthy();
-    expect(screen.getByTestId("portal-sat-upcoming-tokyo-2026-10-16")).toBeTruthy();
-    expect(screen.queryByTestId("portal-sat-upcoming-eastern-2026-10-02")).toBeNull();
-    expect(screen.queryByTestId("portal-sat-upcoming-tokyo-2026-10-23")).toBeNull();
+    expect(screen.getByTestId("portal-sat-upcoming-tokyo-2027-10-02")).toBeTruthy();
+    expect(screen.getByTestId("portal-sat-upcoming-tokyo-2027-10-09")).toBeTruthy();
+    expect(screen.getByTestId("portal-sat-upcoming-tokyo-2027-10-16")).toBeTruthy();
+    expect(screen.queryByTestId("portal-sat-upcoming-eastern-2027-10-02")).toBeNull();
+    expect(screen.queryByTestId("portal-sat-upcoming-tokyo-2027-10-23")).toBeNull();
     fireEvent.click(within(screen.getByTestId("portal-sat-upcoming")).getByTestId("session-list-show-more"));
-    expect(screen.getByTestId("portal-sat-upcoming-tokyo-2026-10-23")).toBeTruthy();
-    expect(screen.getByTestId("portal-sat-upcoming-tokyo-2026-10-30")).toBeTruthy();
-    expect(screen.queryByTestId("portal-sat-upcoming-eastern-2026-10-30")).toBeNull();
+    expect(screen.getByTestId("portal-sat-upcoming-tokyo-2027-10-23")).toBeTruthy();
+    expect(screen.getByTestId("portal-sat-upcoming-tokyo-2027-10-30")).toBeTruthy();
+    expect(screen.queryByTestId("portal-sat-upcoming-eastern-2027-10-30")).toBeNull();
   });
 
   test("does not surface a retired test SAT product even if the catalog payload includes it", async () => {

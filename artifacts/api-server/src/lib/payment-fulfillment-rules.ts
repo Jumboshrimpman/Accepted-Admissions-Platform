@@ -32,8 +32,8 @@ export function stripeCheckoutObjectIsPaid(
 export type PaidStatusNeedingPurchaseCredit =
   (typeof PAID_STATUSES_NEEDING_PURCHASE_CREDIT)[number];
 
-export function purchaseCreditFulfillmentKey(paymentId: string): string {
-  return `payment:${paymentId}`;
+export function purchaseCreditFulfillmentKey(paymentId: string, tutorKey?: string): string {
+  return tutorKey ? `payment:${paymentId}:${tutorKey}` : `payment:${paymentId}`;
 }
 
 export function purchaseCreditHours(product: { durationHours: unknown }): number {

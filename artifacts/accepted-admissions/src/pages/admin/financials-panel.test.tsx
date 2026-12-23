@@ -180,4 +180,42 @@ describe("administrator financials panel", () => {
     expect(screen.getByTestId("button-backfill-paid-credits")).toBeTruthy();
     expect(screen.queryByTestId("text-payment-credit-health-ok")).toBeNull();
   });
+
+  test("lists pending Wise orders with mark-paid and cancel actions", () => {
+    mocks.financials.isError = false;
+    mocks.financials.data = {
+      clients: [],
+      products: [],
+      invoices: [],
+      credits: [],
+      expectedStripeWebhookUrl: "https://app.acceptedadmissions.org/api/stripe/webhook",
+      paymentCreditMismatches: [],
+      wiseOrders: [
+        {
+          id: "wise-pending",
+          clientName: "Sophia Sleiman",
+          clientEmail: "sophia@example.invalid",
+          tutorKey: "xavier",
+          productName: "SAT 10-session package with Xavier",
+          productSlug: "sat-xavier-10",
+          durationHours: 10,
+          amountCents: 180000,
+          currency: "USD",
+          status: "pending",
+          referenceCode: "WISE-ABCD1234",
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    };
+
+    render(<AdminFinancialsPanel />);
+
+    expect(screen.getByTestId("section-wise-orders")).toBeTruthy();
+    expect(screen.getByText("WISE-ABCD1234")).toBeTruthy();
+    expect(screen.getByText("Sophia Sleiman")).toBeTruthy();
+    expect(screen.getByTestId("button-wise-mark-paid-wise-pending").textContent).toContain(
+      "Mark Paid & Grant Credits",
+    );
+    expect(screen.getByTestId("button-wise-cancel-wise-pending").textContent).toContain("Cancel");
+  });
 });

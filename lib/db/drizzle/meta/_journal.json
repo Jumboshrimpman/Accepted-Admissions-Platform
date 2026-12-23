@@ -610,6 +610,20 @@
       "when": 1792889000000,
       "tag": "0093_session_reminder_recipients",
       "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1792890000000,
+      "tag": "0094_sat_packages_and_wise_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1792891000000,
+      "tag": "0095_sat_hybrid_and_custom_packages",
+      "breakpoints": true
     }
   ]
 }

@@ -1335,6 +1335,42 @@ export const sharedMeetOverlapResolutionsTable = pgTable(
   ],
 );
 
+/** Pending Wise SAT purchases. Credits are granted only after an administrator marks the order paid. */
+export const wiseOrdersTable = pgTable(
+  "wise_orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientUserId: uuid("client_user_id")
+      .notNull()
+      .references(() => usersTable.id),
+    tutorKey: text("tutor_key").notNull(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => satProductsTable.id),
+    paymentId: uuid("payment_id").references(() => paymentsTable.id),
+    invoiceId: uuid("invoice_id").references(() => invoicesTable.id),
+    durationHours: numeric("duration_hours", { mode: "number" }).notNull(),
+    amountCents: numeric("amount_cents", { mode: "number" }).notNull(),
+    currency: text("currency").notNull().default("USD"),
+    status: text("status").notNull().default("pending"),
+    referenceCode: text("reference_code").notNull(),
+    allocations: jsonb("allocations")
+      .$type<Array<{ tutorKey: string; hours: number; hourSlug: string }>>()
+      .notNull()
+      .default([]),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    canceledAt: timestamp("canceled_at", { withTimezone: true }),
+    paidBy: uuid("paid_by").references(() => usersTable.id),
+    canceledBy: uuid("canceled_by").references(() => usersTable.id),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("wise_orders_reference_code_idx").on(table.referenceCode),
+    uniqueIndex("wise_orders_payment_id_idx").on(table.paymentId),
+  ],
+);
+
 export const insertCurriculumBlockSchema =
   createInsertSchema(curriculumBlocksTable).omit({
     id: true,

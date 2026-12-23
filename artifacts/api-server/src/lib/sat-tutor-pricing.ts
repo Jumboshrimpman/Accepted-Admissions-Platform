@@ -1,7 +1,6 @@
 /**
  * Per-tutor SAT catalog. Stored prices are the standard rates.
- * Michelle Makarem's Xavier rate is computed per request and is never written
- * back onto the product row or its Stripe price id.
+ * A 10-session package is 10 prepaid hours at 10% off that tutor's hourly rate.
  *
  * Existing prepaid hours stay on their original ledger rows. Untagged debits
  * and the shared $130 slugs form a legacy pool. That pool can book Eunice,
@@ -15,9 +14,10 @@
  * another tutor. Sophia Sleiman's legacy $130 pool can also book Nika, one
  * ledger hour per session hour. Neel's College Consulting prices are a separate catalog.
  *
- * Michelle Makarem's rates are computed per request: Xavier $130, Nika $150.
- * Eunice stays at the standard $130. Sophia Lamas's SAT English rows are
- * $180/hour and are offered to Michelle only. Sophia Lamas never accepts the legacy $130 pool.
+ * Michelle Makarem's Nika rate is computed per request at $150. Xavier is $200
+ * for every student, including Michelle and Sophia Sleiman. Eunice stays at the
+ * standard $130. Sophia Lamas's SAT English rows are $180/hour and are offered
+ * to Michelle only. Sophia Lamas never accepts the legacy $130 pool.
  */
 
 import {
@@ -40,13 +40,13 @@ export type SatTutorKey = (typeof SAT_TUTOR_KEYS)[number];
 /** Sophia Sleiman. Nika's SAT portal also includes Michelle and Sama's test student. */
 export const SOPHIA_SLEIMAN_SAT_USER_ID = "bf530aa6-faaa-43df-b3cf-140026f3313e";
 
-export const MICHELLE_XAVIER_SAT_HOURLY_CENTS = 13_000;
 export const MICHELLE_NIKA_SAT_HOURLY_CENTS = 15_000;
 export const SOPHIA_LAMAS_SAT_HOURLY_CENTS = 18_000;
+export const SAT_BUNDLE_HOURS = 10;
+export const SAT_BUNDLE_DISCOUNT = 0.1;
 
 /** Michelle-only hourly overrides. Stored catalog rows and Stripe prices keep the standard rate. */
 const MICHELLE_SAT_HOURLY_OVERRIDES: Partial<Record<SatTutorKey, number>> = {
-  xavier: MICHELLE_XAVIER_SAT_HOURLY_CENTS,
   nika: MICHELLE_NIKA_SAT_HOURLY_CENTS,
 };
 
@@ -91,6 +91,18 @@ function priceForHourly(hourlyCents: number, durationHours: number): number {
   return Math.round(hourlyCents * durationHours);
 }
 
+export function satBundleHourlyCents(hourlyCents: number): number {
+  return Math.round(hourlyCents * (1 - SAT_BUNDLE_DISCOUNT));
+}
+
+export function satBundlePriceCents(hourlyCents: number): number {
+  return satBundleHourlyCents(hourlyCents) * SAT_BUNDLE_HOURS;
+}
+
+export function isSatBundleHours(durationHours: number): boolean {
+  return Number(durationHours) === SAT_BUNDLE_HOURS;
+}
+
 function descriptionFor(
   firstName: string,
   minutesLabel: string,
@@ -99,8 +111,13 @@ function descriptionFor(
   return `One prepaid ${minutesLabel} SAT tutoring credit with ${firstName} at $${hourlyCents / 100}/hour.`;
 }
 
-export const SAT_TUTOR_PRODUCTS: SatTutorProductSpec[] = SAT_TUTORS.flatMap((tutor) =>
-  SAT_LENGTHS.map((length) => ({
+function packageDescriptionFor(firstName: string, hourlyCents: number): string {
+  const bundleHourly = satBundleHourlyCents(hourlyCents);
+  return `Ten prepaid 60-minute SAT tutoring credits with ${firstName} at $${bundleHourly / 100}/hour. Save 10% with this 10-session package.`;
+}
+
+export const SAT_TUTOR_PRODUCTS: SatTutorProductSpec[] = SAT_TUTORS.flatMap((tutor) => [
+  ...SAT_LENGTHS.map((length) => ({
     slug: `sat-${tutor.key}-${length.suffix}`,
     tutorKey: tutor.key,
     firstName: tutor.firstName,
@@ -111,7 +128,18 @@ export const SAT_TUTOR_PRODUCTS: SatTutorProductSpec[] = SAT_TUTORS.flatMap((tut
     totalPriceCents: priceForHourly(tutor.hourlyCents, length.durationHours),
     effectiveHourlyRateCents: tutor.hourlyCents,
   })),
-);
+  {
+    slug: `sat-${tutor.key}-10`,
+    tutorKey: tutor.key,
+    firstName: tutor.firstName,
+    fullName: tutor.fullName,
+    name: `SAT 10-session package with ${tutor.firstName}`,
+    description: packageDescriptionFor(tutor.firstName, tutor.hourlyCents),
+    durationHours: SAT_BUNDLE_HOURS,
+    totalPriceCents: satBundlePriceCents(tutor.hourlyCents),
+    effectiveHourlyRateCents: satBundleHourlyCents(tutor.hourlyCents),
+  },
+]);
 
 export const SAT_TUTOR_PRODUCT_SLUGS = SAT_TUTOR_PRODUCTS.map((product) => product.slug);
 
@@ -205,7 +233,9 @@ export function displayedSatPriceCents(
 ): number {
   const spec = PRODUCT_BY_SLUG.get(product.slug);
   if (!spec) return Number(product.totalPriceCents);
-  return priceForHourly(displayedSatHourlyCents(spec.tutorKey, user), Number(product.durationHours));
+  const hourly = displayedSatHourlyCents(spec.tutorKey, user);
+  if (isSatBundleHours(Number(product.durationHours))) return satBundlePriceCents(hourly);
+  return priceForHourly(hourly, Number(product.durationHours));
 }
 
 export function displayedSatDescription(
@@ -215,6 +245,10 @@ export function displayedSatDescription(
   const spec = PRODUCT_BY_SLUG.get(product.slug);
   if (!spec) return product.description;
   const hourly = displayedSatHourlyCents(spec.tutorKey, user);
+  if (isSatBundleHours(Number(product.durationHours))) {
+    if (satBundleHourlyCents(hourly) === spec.effectiveHourlyRateCents) return product.description;
+    return packageDescriptionFor(spec.firstName, hourly);
+  }
   if (hourly === spec.effectiveHourlyRateCents) return product.description;
   const length = SAT_LENGTHS.find((item) => item.durationHours === Number(product.durationHours));
   return descriptionFor(spec.firstName, length?.minutesLabel ?? "SAT", hourly);

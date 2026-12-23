@@ -10,6 +10,8 @@ import {
   displayedSatDescription,
   displayedSatHourlyCents,
   displayedSatPriceCents,
+  satBundleHourlyCents,
+  satBundlePriceCents,
   isLegacySharedSatSlug,
   isMichelleMakaremUser,
   isStandardSatTutorProduct,
@@ -43,27 +45,37 @@ function product(slug: string) {
 }
 
 test("per-tutor SAT catalog stores the standard rates", () => {
-  assert.equal(SAT_TUTOR_PRODUCTS.length, 15);
+  assert.equal(SAT_TUTOR_PRODUCTS.length, 20);
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "eunice").map((item) => item.totalPriceCents),
-    [13_000, 19_500, 26_000],
+    [13_000, 19_500, 26_000, 117_000],
   );
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "victoria").map((item) => item.totalPriceCents),
-    [13_000, 19_500, 26_000],
+    [13_000, 19_500, 26_000, 117_000],
   );
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "xavier").map((item) => item.totalPriceCents),
-    [20_000, 30_000, 40_000],
+    [20_000, 30_000, 40_000, 180_000],
   );
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "nika").map((item) => item.totalPriceCents),
-    [13_000, 19_500, 26_000],
+    [13_000, 19_500, 26_000, 117_000],
   );
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "sophia-lamas").map((item) => item.totalPriceCents),
-    [18_000, 27_000, 36_000],
+    [18_000, 27_000, 36_000, 162_000],
   );
+  assert.equal(product("sat-eunice-10").totalPriceCents, 117_000);
+  assert.equal(product("sat-eunice-10").effectiveHourlyRateCents, 11_700);
+  assert.equal(product("sat-xavier-10").totalPriceCents, 180_000);
+  assert.equal(product("sat-xavier-10").durationHours, 10);
+  assert.equal(product("sat-nika-10").totalPriceCents, 117_000);
+  assert.equal(product("sat-sophia-lamas-10").totalPriceCents, 162_000);
+  assert.equal(product("sat-sophia-lamas-10").effectiveHourlyRateCents, 16_200);
+  assert.equal(satBundleHourlyCents(13_000), 11_700);
+  assert.equal(satBundlePriceCents(15_000), 135_000);
+  assert.equal(satBundlePriceCents(20_000), 180_000);
   assert.equal(product("sat-sophia-lamas-60").name, "SAT 1 hour with Sophia");
   assert.equal(satTutorKeyForName("Sophia Lamas"), "sophia-lamas");
   assert.equal(product("sat-nika-60").firstName, "Nika");
@@ -86,7 +98,7 @@ test("per-tutor SAT catalog stores the standard rates", () => {
   }), false);
 });
 
-test("Michelle keeps Xavier and Eunice at $130 and Sophia sees $200", () => {
+test("Xavier is $200 for Michelle and Sophia, and Michelle keeps Eunice at $130", () => {
   assert.equal(isMichelleMakaremUser(michelle), true);
   assert.equal(isMichelleMakaremUser({ email: "makaremmichelle7@gmail.com" }), true);
   assert.equal(isMichelleMakaremUser(michelleEmail), true);
@@ -95,11 +107,12 @@ test("Michelle keeps Xavier and Eunice at $130 and Sophia sees $200", () => {
   assert.equal(isMichelleMakaremUser({ email: "kubbasama@gmail.com" }), false);
 
   for (const user of [michelle, michelleEmail]) {
-    assert.equal(displayedSatHourlyCents("xavier", user), 13_000);
-    assert.equal(displayedSatPriceCents(product("sat-xavier-60"), user), 13_000);
-    assert.equal(displayedSatPriceCents(product("sat-xavier-90"), user), 19_500);
-    assert.equal(displayedSatPriceCents(product("sat-xavier-120"), user), 26_000);
-    assert.match(displayedSatDescription(product("sat-xavier-60"), user), /\$130\/hour/);
+    assert.equal(displayedSatHourlyCents("xavier", user), 20_000);
+    assert.equal(displayedSatPriceCents(product("sat-xavier-60"), user), 20_000);
+    assert.equal(displayedSatPriceCents(product("sat-xavier-90"), user), 30_000);
+    assert.equal(displayedSatPriceCents(product("sat-xavier-120"), user), 40_000);
+    assert.equal(displayedSatPriceCents(product("sat-xavier-10"), user), 180_000);
+    assert.match(displayedSatDescription(product("sat-xavier-60"), user), /\$200\/hour/);
     assert.equal(displayedSatHourlyCents("eunice", user), 13_000);
     assert.equal(displayedSatPriceCents(product("sat-eunice-60"), user), 13_000);
     assert.equal(displayedSatPriceCents(product("sat-eunice-90"), user), 19_500);
@@ -138,7 +151,9 @@ test("Nika SAT is $130 for Sophia, $150 for Michelle, and hidden from other clie
     assert.equal(displayedSatPriceCents(product("sat-nika-60"), user), 15_000);
     assert.equal(displayedSatPriceCents(product("sat-nika-90"), user), 22_500);
     assert.equal(displayedSatPriceCents(product("sat-nika-120"), user), 30_000);
+    assert.equal(displayedSatPriceCents(product("sat-nika-10"), user), 135_000);
     assert.match(displayedSatDescription(product("sat-nika-60"), user), /with Nika at \$150\/hour/);
+    assert.match(displayedSatDescription(product("sat-nika-10"), user), /\$135\/hour/);
   }
   assert.equal(allowsLegacySatPool("nika", sophia), true);
   assert.equal(allowsLegacySatPool("nika", michelle), false);
@@ -380,8 +395,8 @@ test("admin preview lists one-hour tutor rates for the viewed client", () => {
     SAT_TUTOR_PRODUCTS.map((item) => ({ ...item, active: true })),
     michelle,
   );
-  assert.equal(michelleOffers.find((offer) => offer.slug === "sat-xavier-60")?.priceCents, 13_000);
-  assert.match(michelleOffers.find((offer) => offer.slug === "sat-xavier-60")?.description ?? "", /\$130\/hour/);
+  assert.equal(michelleOffers.find((offer) => offer.slug === "sat-xavier-60")?.priceCents, 20_000);
+  assert.match(michelleOffers.find((offer) => offer.slug === "sat-xavier-60")?.description ?? "", /\$200\/hour/);
   assert.equal(michelleOffers.find((offer) => offer.slug === "sat-nika-60")?.priceCents, 15_000);
   assert.equal(michelleOffers.find((offer) => offer.slug === "sat-eunice-60")?.priceCents, 13_000);
   assert.equal(michelleOffers.find((offer) => offer.slug === "sat-sophia-lamas-60")?.priceCents, 18_000);
@@ -405,15 +420,15 @@ test("admin preview lists one-hour tutor rates for the viewed client", () => {
 test("a client price override uses Checkout price_data and leaves the catalog price id alone", () => {
   assert.deepEqual(
     checkoutLineItemFields({
-      catalogPriceCents: 20_000,
-      unitAmountCents: 13_000,
-      stripeProductId: "prod_xavier",
-      priceId: "price_catalog_200",
+      catalogPriceCents: 13_000,
+      unitAmountCents: 15_000,
+      stripeProductId: "prod_nika",
+      priceId: "price_catalog_130",
     }),
     {
       "line_items[0][price_data][currency]": "usd",
-      "line_items[0][price_data][unit_amount]": 13_000,
-      "line_items[0][price_data][product]": "prod_xavier",
+      "line_items[0][price_data][unit_amount]": 15_000,
+      "line_items[0][price_data][product]": "prod_nika",
       "line_items[0][quantity]": 1,
     },
   );
@@ -430,23 +445,23 @@ test("a client price override uses Checkout price_data and leaves the catalog pr
   );
   assert.deepEqual(
     hostedInvoiceItemFields({
-      catalogPriceCents: 20_000,
-      unitAmountCents: 13_000,
-      stripeProductId: "prod_xavier",
-      priceId: "price_catalog_200",
+      catalogPriceCents: 13_000,
+      unitAmountCents: 15_000,
+      stripeProductId: "prod_nika",
+      priceId: "price_catalog_130",
     }),
     {
       "price_data[currency]": "usd",
-      "price_data[product]": "prod_xavier",
-      "price_data[unit_amount]": 13_000,
+      "price_data[product]": "prod_nika",
+      "price_data[unit_amount]": 15_000,
     },
   );
   assert.equal(
     Object.keys(
       hostedInvoiceItemFields({
-        catalogPriceCents: 20_000,
-        unitAmountCents: 13_000,
-        stripeProductId: "prod_xavier",
+        catalogPriceCents: 13_000,
+        unitAmountCents: 15_000,
+        stripeProductId: "prod_nika",
       }),
     ).some((key) => key.startsWith("pricing[price_data]")),
     false,

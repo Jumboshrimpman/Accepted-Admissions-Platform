@@ -513,6 +513,7 @@ export async function createCheckoutSession(args: {
   unitAmountCents?: number;
   /** Unix seconds. Direct-checkout holds use the same instant. */
   expiresAtUnix?: number;
+  extraMetadata?: Record<string, string>;
 }): Promise<{ id: string; url: string; paymentIntentId?: string; expiresAt?: number }> {
   if (process.env.STRIPE_CHECKOUT_TEST_DOUBLE === "1") {
     return {
@@ -550,6 +551,9 @@ export async function createCheckoutSession(args: {
       "metadata[invoice_id]": args.invoiceId,
       "metadata[product_id]": args.product.id,
       "metadata[client_user_id]": args.user.id,
+      ...Object.fromEntries(
+        Object.entries(args.extraMetadata ?? {}).map(([key, value]) => [`metadata[${key}]`, value]),
+      ),
       client_reference_id: args.paymentId,
       ...checkoutPaymentIntentReceiptFields({
         paymentId: args.paymentId,
@@ -750,9 +754,14 @@ async function fulfillPaidPaymentInTx(
     hours = credit.hours;
     inserted = credit.inserted;
   } else if (paymentRequiresCatalogProduct(payment)) {
+    const catalog = await tx
+      .select({ id: satProductsTable.id, slug: satProductsTable.slug })
+      .from(satProductsTable);
+    const { fulfillmentAllocationsFromMetadata } = await import("./sat-packages.ts");
     const credit = await grantPaidPurchaseCredits(tx, {
       payment,
       product: args.product,
+      allocations: fulfillmentAllocationsFromMetadata(payment.auditMetadata, catalog),
     });
     hours = credit.hours;
     inserted = credit.inserted;

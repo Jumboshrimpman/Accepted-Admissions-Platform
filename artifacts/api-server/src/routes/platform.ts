@@ -390,7 +390,28 @@ import {
   satTutorKeyForName,
   satTutorKeyForSlug,
   satTutorProductSortKey,
+  isSatBundleHours,
+  satBundleHourlyCents,
 } from "../lib/sat-tutor-pricing";
+import {
+  SAT_PACKAGE_PRODUCTS,
+  canBuySatHybridPackage,
+  compactPackageAllocations,
+  customPackageAllocationsFromBody,
+  isSatCustomPackageSlug,
+  isSatHybridPackageSlug,
+  isSatPackageCheckoutSlug,
+  quoteCustomSatPackage,
+  quoteSatPackageAllocations,
+  satHybridPackageForSlug,
+} from "../lib/sat-packages";
+import {
+  WiseOrderError,
+  cancelWiseOrder,
+  createPendingWiseOrder,
+  listWiseOrders,
+  markWiseOrderPaidAndGrantCredits,
+} from "../lib/wise-orders";
 import {
   VICTORIA_BOOKING_ENABLED,
   satBookingTutorChoiceMessage,
@@ -2265,7 +2286,7 @@ async function ensureUpgradeSeedData(): Promise<void> {
             "One-on-one SAT tutoring with the Accepted Admissions team. Sign in to your client portal to view current pricing and purchase prepaid session credits.",
           sections: [
             "Sign in to view SAT tutoring pricing and purchase prepaid session credits.",
-            "After a verified Stripe payment, use credits to schedule with our SAT tutors in the client portal.",
+            "After payment clears, use credits to schedule with our SAT tutors in the client portal. Single sessions and 10-session packages (save 10%) are available.",
           ],
         },
         status: "published",
@@ -2291,7 +2312,7 @@ async function ensureUpgradeSeedData(): Promise<void> {
             "Admissions guidance, IELTS support, or another request starts with a private inquiry—not checkout.",
           satServiceTitle: "SAT tutoring",
           satServiceBlurb:
-            "Explore the current one-session offer, review what happens after checkout, and meet the team to learn about our tutors.",
+            "Explore single SAT sessions and 10-session packages (save 10%), review what happens after checkout, and meet the team to learn about our tutors.",
           guidanceServiceTitle: "Broader guidance",
           guidanceServiceBlurb:
             "If you are exploring admissions planning, IELTS support, or a different need, share the context privately. We will review it before discussing fit.",
@@ -2414,7 +2435,7 @@ async function ensureUpgradeSeedData(): Promise<void> {
             "One-on-one SAT tutoring with the Accepted Admissions team. Sign in to your client portal to view current pricing and purchase prepaid session credits.",
           sections: [
             "Sign in to view SAT tutoring pricing and purchase prepaid session credits.",
-            "After a verified Stripe payment, use credits to schedule with our SAT tutors in the client portal.",
+            "After payment clears, use credits to schedule with our SAT tutors in the client portal. Single sessions and 10-session packages (save 10%) are available.",
           ],
         },
         updatedAt: new Date(),
@@ -4810,7 +4831,7 @@ async function ensurePublicPlatformData(): Promise<void> {
 }
 
 async function ensureSatTutorProducts(): Promise<void> {
-  for (const product of SAT_TUTOR_PRODUCTS) {
+  for (const product of [...SAT_TUTOR_PRODUCTS, ...SAT_PACKAGE_PRODUCTS]) {
     await db
       .insert(satProductsTable)
       .values({
@@ -6661,7 +6682,9 @@ function publicSatProductForViewer(
       { slug: product.slug, durationHours: Number(product.durationHours), totalPriceCents: product.totalPriceCents },
       user,
     ),
-    effectiveHourlyRateCents: displayedSatHourlyCents(tutorKey, user),
+    effectiveHourlyRateCents: isSatBundleHours(Number(product.durationHours))
+      ? satBundleHourlyCents(displayedSatHourlyCents(tutorKey, user))
+      : displayedSatHourlyCents(tutorKey, user),
   };
 }
 
@@ -6711,9 +6734,41 @@ router.get("/public/products", requireAppUser, async (req: AuthedRequest, res): 
     const tutorKey = satTutorKeyForSlug(product.slug);
     return Boolean(tutorKey && canBookSatTutor(tutorKey, req.appUser));
   });
+  const hybridRows = await db
+    .select()
+    .from(satProductsTable)
+    .where(
+      and(
+        eq(satProductsTable.active, true),
+        inArray(
+          satProductsTable.slug,
+          SAT_PACKAGE_PRODUCTS.filter((product) => isSatHybridPackageSlug(product.slug)).map(
+            (product) => product.slug,
+          ),
+        ),
+      ),
+    );
+  const hybrids = hybridRows
+    .filter((product) => canBuySatHybridPackage(product.slug, req.appUser))
+    .map((product) => {
+      const hybrid = satHybridPackageForSlug(product.slug)!;
+      const quote = quoteSatPackageAllocations(hybrid.allocations, req.appUser);
+      return {
+        ...publicProductShape(product),
+        description: hybrid.description,
+        totalPriceCents: quote.packagePriceCents,
+        effectiveHourlyRateCents: Math.round(quote.packagePriceCents / 10),
+        regularPriceCents: quote.regularPriceCents,
+        savingsCents: quote.savingsCents,
+        allocations: compactPackageAllocations(quote.allocations),
+      };
+    });
   res.json(
     await appendLiveCheckoutTestProduct(
-      products.map((product) => publicSatProductForViewer(product, req.appUser!)),
+      [
+        ...products.map((product) => publicSatProductForViewer(product, req.appUser!)),
+        ...hybrids,
+      ],
       viewer,
     ),
   );
@@ -9942,6 +9997,7 @@ router.post(
       return;
     }
     const requestedProductId = stringField(body, "productId");
+    const customAllocations = customPackageAllocationsFromBody(body);
     const intentResult = bookingIntentFromBody(body);
     if (intentResult.present && "error" in intentResult) {
       res.status(400).json({ error: intentResult.error });
@@ -9981,6 +10037,19 @@ router.post(
         };
       }
       bookingTutor = resolved.tutor;
+    } else if (customAllocations) {
+      await ensureSatTutorProducts();
+      const [listed] = await db
+        .select()
+        .from(satProductsTable)
+        .where(
+          and(
+            eq(satProductsTable.slug, "sat-custom-10"),
+            eq(satProductsTable.active, true),
+          ),
+        )
+        .limit(1);
+      product = listed;
     } else {
       const [listed] = await db
         .select()
@@ -10052,8 +10121,20 @@ router.post(
         res.status(403).json({ error: "Choose a tutor to buy SAT hours." });
         return;
       }
-      if (audience === "sat" && !isStandardSatTutorProduct(product)) {
+      if (
+        audience === "sat" &&
+        !isStandardSatTutorProduct(product) &&
+        !isSatPackageCheckoutSlug(product.slug)
+      ) {
         res.status(404).json({ error: "SAT product not found" });
+        return;
+      }
+      if (audience === "sat" && isSatHybridPackageSlug(product.slug) && !canBuySatHybridPackage(product.slug, req.appUser)) {
+        res.status(404).json({ error: "SAT product not found" });
+        return;
+      }
+      if (audience === "sat" && isSatCustomPackageSlug(product.slug) && !customAllocations) {
+        res.status(400).json({ error: "Choose two tutors and session counts for a custom package." });
         return;
       }
       if (
@@ -10069,8 +10150,30 @@ router.post(
         return;
       }
     }
-    const chargeCents =
-      !testCheckout && checkoutAudienceForSlug(req.appUser!.id, product.slug, req.appUser) === "sat"
+    let packageQuote: ReturnType<typeof quoteSatPackageAllocations> | null = null;
+    if (!testCheckout && isSatCustomPackageSlug(product.slug) && customAllocations) {
+      try {
+        packageQuote = quoteCustomSatPackage(customAllocations, req.appUser);
+      } catch (error) {
+        res.status(400).json({ error: error instanceof Error ? error.message : "Invalid custom package." });
+        return;
+      }
+    } else if (!testCheckout && isSatHybridPackageSlug(product.slug)) {
+      const hybrid = satHybridPackageForSlug(product.slug);
+      if (!hybrid) {
+        res.status(404).json({ error: "SAT product not found" });
+        return;
+      }
+      try {
+        packageQuote = quoteSatPackageAllocations(hybrid.allocations, req.appUser);
+      } catch (error) {
+        res.status(400).json({ error: error instanceof Error ? error.message : "Invalid package." });
+        return;
+      }
+    }
+    const chargeCents = packageQuote
+      ? packageQuote.packagePriceCents
+      : !testCheckout && checkoutAudienceForSlug(req.appUser!.id, product.slug, req.appUser) === "sat"
         ? displayedSatPriceCents(product, req.appUser)
         : product.totalPriceCents;
     if (bookingIntent) {
@@ -10127,6 +10230,13 @@ router.post(
             creditsGrantedOnPaidWebhook: product.durationHours,
             catalogPriceCents: product.totalPriceCents,
             clientPriceOverride: chargeCents !== product.totalPriceCents,
+            ...(packageQuote
+              ? {
+                  packageAllocations: compactPackageAllocations(packageQuote.allocations),
+                  regularPriceCents: packageQuote.regularPriceCents,
+                  packagePriceCents: packageQuote.packagePriceCents,
+                }
+              : {}),
             ...(bookingIntent ? { bookingIntent } : {}),
           },
         })
@@ -10168,6 +10278,9 @@ router.post(
         cancelUrl,
         unitAmountCents: chargeCents,
         expiresAtUnix: holdExpiresAt ? checkoutHoldExpiresAtUnix(holdExpiresAt) : undefined,
+        extraMetadata: packageQuote
+          ? { package_allocations: JSON.stringify(compactPackageAllocations(packageQuote.allocations)) }
+          : undefined,
       });
       if (holdExpiresAt && checkout.expiresAt) {
         await db
@@ -10209,6 +10322,48 @@ router.post(
           .where(eq(invoicesTable.id, invoice.id));
       });
       res.status(502).json({ error: stripeErrorMessage(error) });
+    }
+  },
+);
+
+router.post(
+  "/payments/wise-checkout",
+  ensureRole(["student"]),
+  async (req: AuthedRequest, res): Promise<void> => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const productId = stringField(body, "productId");
+    const customAllocations = customPackageAllocationsFromBody(body);
+    if (!productId && !customAllocations) {
+      res.status(400).json({ error: "Choose an SAT offer." });
+      return;
+    }
+    try {
+      await ensureSatTutorProducts();
+      const created = await createPendingWiseOrder({
+        user: req.appUser!,
+        productId: productId || undefined,
+        customAllocations,
+      });
+      res.status(201).json({
+        orderId: created.order.id,
+        paymentId: created.order.paymentId,
+        invoiceId: created.order.invoiceId,
+        status: created.order.status,
+        referenceCode: created.order.referenceCode,
+        amountCents: Number(created.order.amountCents),
+        currency: created.order.currency,
+        durationHours: Number(created.order.durationHours),
+        tutorKey: created.order.tutorKey,
+        productName: created.productName,
+        instructions: created.instructions,
+        payeeEmail: "admin@acceptedadmissions.org",
+      });
+    } catch (error) {
+      if (error instanceof WiseOrderError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      throw error;
     }
   },
 );
@@ -10513,6 +10668,7 @@ router.get(
       )
       .orderBy(desc(paymentsTable.createdAt))
       .limit(100);
+    const wiseOrders = await listWiseOrders(100);
     res.json({
       clients,
       products,
@@ -10524,7 +10680,52 @@ router.get(
       retiredStripeWebhookHosts: [RETIRED_REPLIT_STRIPE_WEBHOOK_HOST],
       paymentCreditMismatches,
       pendingStripeCheckouts,
+      wiseOrders,
     });
+  },
+);
+
+router.post(
+  "/admin/wise-orders/:orderId/mark-paid",
+  ensureRole(["administrator"]),
+  async (req: AuthedRequest, res): Promise<void> => {
+    try {
+      const result = await markWiseOrderPaidAndGrantCredits({
+        orderId: String(req.params.orderId ?? ""),
+        actorUserId: req.appUser!.id,
+      });
+      res.json({
+        order: result.order,
+        grantedHours: result.grantedHours,
+        alreadyPaid: result.alreadyPaid,
+      });
+    } catch (error) {
+      if (error instanceof WiseOrderError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      throw error;
+    }
+  },
+);
+
+router.post(
+  "/admin/wise-orders/:orderId/cancel",
+  ensureRole(["administrator"]),
+  async (req: AuthedRequest, res): Promise<void> => {
+    try {
+      const order = await cancelWiseOrder({
+        orderId: String(req.params.orderId ?? ""),
+        actorUserId: req.appUser!.id,
+      });
+      res.json({ order });
+    } catch (error) {
+      if (error instanceof WiseOrderError) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      throw error;
+    }
   },
 );
 

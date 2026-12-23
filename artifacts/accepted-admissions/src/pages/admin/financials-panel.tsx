@@ -53,11 +53,27 @@ type PendingStripeCheckout = {
   createdAt: string | Date;
 };
 
+type WiseOrderRow = {
+  id: string;
+  clientName: string | null;
+  clientEmail: string | null;
+  tutorKey: string;
+  productName: string | null;
+  productSlug: string | null;
+  durationHours: number;
+  amountCents: number;
+  currency: string;
+  status: string;
+  referenceCode: string;
+  createdAt: string | Date;
+};
+
 type AdminFinancialsExtras = {
   expectedStripeWebhookUrl?: string;
   retiredStripeWebhookHosts?: string[];
   paymentCreditMismatches?: PaymentCreditMismatch[];
   pendingStripeCheckouts?: PendingStripeCheckout[];
+  wiseOrders?: WiseOrderRow[];
 };
 
 export function AdminFinancialsPanel() {
@@ -99,6 +115,7 @@ export function AdminFinancialsPanel() {
     totalPrice: "",
   });
   const [editingProductId, setEditingProductId] = useState("");
+  const [wiseActionId, setWiseActionId] = useState("");
 
   const refresh = () => {
     queryClient.invalidateQueries({ queryKey: getGetAdminFinancialsQueryKey() });
@@ -150,6 +167,7 @@ export function AdminFinancialsPanel() {
   const data = financials.data as typeof financials.data & AdminFinancialsExtras;
   const mismatches = data.paymentCreditMismatches ?? [];
   const pendingCheckouts = data.pendingStripeCheckouts ?? [];
+  const wiseOrders = data.wiseOrders ?? [];
   const expectedWebhookUrl =
     data.expectedStripeWebhookUrl ?? "https://app.acceptedadmissions.org/api/stripe/webhook";
   const catalogProducts = data.products.filter(
@@ -289,10 +307,94 @@ export function AdminFinancialsPanel() {
             </div>
           )}
         </section>
+        <section className="space-y-3 rounded-2xl border p-4" data-testid="section-wise-orders">
+          <div>
+            <h3 className="font-semibold">Wise orders</h3>
+            <p className="text-sm text-muted-foreground">
+              Pending Wise checkouts do not grant tutoring credits. After the payment lands in Wise, mark the order paid to grant the exact hours once.
+            </p>
+          </div>
+          {wiseOrders.length === 0 ? (
+            <p className="text-sm text-muted-foreground" data-testid="text-wise-orders-empty">
+              No Wise orders yet.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[760px] text-left text-sm">
+                <thead className="border-b text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="p-2">Client</th>
+                    <th className="p-2">Reference</th>
+                    <th className="p-2">Product</th>
+                    <th className="p-2">Hours</th>
+                    <th className="p-2">Amount</th>
+                    <th className="p-2">Status</th>
+                    <th className="p-2">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {wiseOrders.map((order) => (
+                    <tr key={order.id} className="border-b" data-testid={`wise-order-${order.id}`}>
+                      <td className="p-2">{order.clientName ?? order.clientEmail ?? "Unknown client"}</td>
+                      <td className="p-2 font-medium">{order.referenceCode}</td>
+                      <td className="p-2">{order.productName ?? order.productSlug ?? "SAT hours"}</td>
+                      <td className="p-2">{order.durationHours}</td>
+                      <td className="p-2">{money(order.amountCents)}</td>
+                      <td className="p-2 capitalize">{order.status}</td>
+                      <td className="p-2">
+                        {order.status === "pending" ? (
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              disabled={busy || Boolean(wiseActionId)}
+                              data-testid={`button-wise-mark-paid-${order.id}`}
+                              onClick={() => {
+                                setWiseActionId(order.id);
+                                void customFetch(`/api/admin/wise-orders/${order.id}/mark-paid`, {
+                                  method: "POST",
+                                  body: JSON.stringify({}),
+                                })
+                                  .then(() => complete("Wise payment marked paid and tutoring credits granted."))
+                                  .catch(fail)
+                                  .finally(() => setWiseActionId(""));
+                              }}
+                            >
+                              Mark Paid & Grant Credits
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy || Boolean(wiseActionId)}
+                              data-testid={`button-wise-cancel-${order.id}`}
+                              onClick={() => {
+                                setWiseActionId(order.id);
+                                void customFetch(`/api/admin/wise-orders/${order.id}/cancel`, {
+                                  method: "POST",
+                                  body: JSON.stringify({}),
+                                })
+                                  .then(() => complete("Wise order canceled. No credits were granted."))
+                                  .catch(fail)
+                                  .finally(() => setWiseActionId(""));
+                              }}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
         <section className="space-y-3 rounded-2xl border p-4">
           <div>
             <h3 className="font-semibold">Authoritative SAT catalog</h3>
-            <p className="text-sm text-muted-foreground">Signed-in checkout sells SAT hours with Eunice ($130/hour) and Xavier ($200/hour). Victoria is hidden from booking for now; her $130/hour rate, grants, past sessions, and prepaid hours stay. 1.5-hour and 2-hour sessions use that hourly rate. Michelle Makarem’s Xavier checkout stays $130/hour. Existing prepaid $130 hours remain spendable with Eunice, and with Xavier for Michelle.</p>
+            <p className="text-sm text-muted-foreground">Signed-in checkout sells SAT hours with Eunice ($130/hour) and Xavier ($200/hour). A 10-session package is 10% off that tutor’s hourly rate. Victoria is hidden from booking for now; her $130/hour rate, grants, past sessions, and prepaid hours stay. 1.5-hour and 2-hour sessions use that hourly rate. Michelle Makarem’s Nika checkout stays $150/hour. Existing prepaid $130 hours remain spendable with Eunice, and with Xavier for Michelle.</p>
           </div>
           <div className="hidden grid gap-3 md:grid-cols-5">
             <Input placeholder="Slug, e.g. sat-5-hour-package" value={productDraft.slug} onChange={(event) => setProductDraft({ ...productDraft, slug: event.target.value })} />

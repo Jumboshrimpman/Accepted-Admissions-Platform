@@ -552,9 +552,9 @@ test("direct checkout and credit pools apply to every bookable client", async (t
     }
 
     const michelleXavier = [
-      { durationMinutes: 60, slug: "sat-xavier-60", chargeCents: 13_000, catalogCents: 20_000 },
-      { durationMinutes: 90, slug: "sat-xavier-90", chargeCents: 19_500, catalogCents: 30_000 },
-      { durationMinutes: 120, slug: "sat-xavier-120", chargeCents: 26_000, catalogCents: 40_000 },
+      { durationMinutes: 60, slug: "sat-xavier-60", chargeCents: 20_000, catalogCents: 20_000 },
+      { durationMinutes: 90, slug: "sat-xavier-90", chargeCents: 30_000, catalogCents: 30_000 },
+      { durationMinutes: 120, slug: "sat-xavier-120", chargeCents: 40_000, catalogCents: 40_000 },
     ] as const;
     for (const item of michelleXavier) {
       const product = await productBySlug(item.slug);
@@ -591,11 +591,11 @@ test("direct checkout and credit pools apply to every bookable client", async (t
       };
       assert.equal(payment.productId, product.id, item.slug);
       assert.equal(Number(payment.amountCents), item.chargeCents, item.slug);
-      assert.notEqual(Number(payment.amountCents), item.catalogCents, item.slug);
+      assert.equal(Number(payment.amountCents), item.catalogCents, item.slug);
       assert.notEqual(Number(payment.amountCents), 1);
       assert.equal(metadata.offer, item.slug);
       assert.equal(metadata.catalogPriceCents, item.catalogCents);
-      assert.equal(metadata.clientPriceOverride, true);
+      assert.equal(metadata.clientPriceOverride, false);
       assert.equal(metadata.bookingIntent?.tutorProfileId, xavierProfile!.id);
       assert.equal(metadata.bookingIntent?.durationMinutes, item.durationMinutes);
     }

@@ -19,6 +19,7 @@ export async function grantPaidPurchaseCredits(
       id: string;
       clientUserId: string | null;
       productId?: string | null;
+      auditMetadata?: Record<string, unknown> | null;
     };
     product:
       | {
@@ -30,6 +31,7 @@ export async function grantPaidPurchaseCredits(
       | undefined;
     note?: string;
     createdBy?: string | null;
+    allocations?: Array<{ tutorKey: string; hours: number; productId: string }>;
   },
 ): Promise<{ hours: number; inserted: boolean }> {
   if (!args.payment.clientUserId) {
@@ -39,6 +41,31 @@ export async function grantPaidPurchaseCredits(
   }
   if (!args.product) {
     throw missingProductFulfillmentError(args.payment.id, args.payment.productId);
+  }
+  const allocations = args.allocations?.filter((item) => item.hours > 0 && item.productId) ?? [];
+  if (allocations.length > 0) {
+    let insertedAny = false;
+    let hours = 0;
+    for (const allocation of allocations) {
+      hours += allocation.hours;
+      const [inserted] = await tx
+        .insert(creditLedgerTable)
+        .values({
+          clientUserId: args.payment.clientUserId,
+          productId: allocation.productId,
+          entryType: "original",
+          hours: allocation.hours,
+          referenceType: "payment",
+          referenceId: args.payment.id,
+          fulfillmentKey: purchaseCreditFulfillmentKey(args.payment.id, allocation.tutorKey),
+          note: args.note ?? `${args.product.name} purchase`,
+          createdBy: args.createdBy ?? undefined,
+        })
+        .onConflictDoNothing({ target: creditLedgerTable.fulfillmentKey })
+        .returning({ id: creditLedgerTable.id });
+      if (inserted) insertedAny = true;
+    }
+    return { hours, inserted: insertedAny };
   }
   const hours = purchaseCreditHours(args.product);
   const [inserted] = await tx
@@ -107,20 +134,23 @@ export async function listPaidUncreditedPayments(limit = 100): Promise<PaymentCr
 
   if (recentPaid.length === 0) return [];
 
-  const keys = recentPaid.map((row) => purchaseCreditFulfillmentKey(row.paymentId));
+  const paymentIds = recentPaid.map((row) => row.paymentId);
   const existing = await db
-    .select({ fulfillmentKey: creditLedgerTable.fulfillmentKey })
+    .select({
+      fulfillmentKey: creditLedgerTable.fulfillmentKey,
+      referenceId: creditLedgerTable.referenceId,
+    })
     .from(creditLedgerTable)
-    .where(inArray(creditLedgerTable.fulfillmentKey, keys));
+    .where(inArray(creditLedgerTable.referenceId, paymentIds));
   const credited = new Set(
     existing
-      .map((row) => row.fulfillmentKey)
+      .map((row) => row.referenceId)
       .filter((key): key is string => typeof key === "string"),
   );
 
   return recentPaid
     .filter((row) => !isNikaEssaySlug(row.productSlug))
-    .filter((row) => !credited.has(purchaseCreditFulfillmentKey(row.paymentId)))
+    .filter((row) => !credited.has(row.paymentId))
     .map((row) => ({
       ...row,
       expectedHours:
@@ -198,11 +228,16 @@ export async function backfillPaidUncreditedPayments(options: {
         .from(satProductsTable)
         .where(eq(satProductsTable.id, payment.productId))
         .limit(1);
+      const catalog = await tx
+        .select({ id: satProductsTable.id, slug: satProductsTable.slug })
+        .from(satProductsTable);
+      const { fulfillmentAllocationsFromMetadata } = await import("./sat-packages.ts");
       const credit = await grantPaidPurchaseCredits(tx, {
         payment,
         product,
         note: product ? `${product.name} purchase (webhook backfill)` : undefined,
         createdBy: options.actorUserId,
+        allocations: fulfillmentAllocationsFromMetadata(payment.auditMetadata, catalog),
       });
       if (credit.inserted) {
         await tx.insert(auditLogsTable).values({
