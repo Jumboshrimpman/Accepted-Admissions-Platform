@@ -202,6 +202,9 @@ export async function createPendingWiseOrder(args: {
   if (isSatHybridPackageSlug(product.slug) && !canBuySatHybridPackage(product.slug, args.user)) {
     throw new WiseOrderError(404, "SAT product not found");
   }
+  if (isSatCustomPackageSlug(product.slug) && !args.customAllocations) {
+    throw new WiseOrderError(400, "Choose two tutors and session counts for a custom package.");
+  }
   if (
     !selfServeSatBookingForAccount({
       role: args.user.role,
@@ -357,6 +360,41 @@ export async function listWiseOrders(limit = 100): Promise<WiseOrderRecord[]> {
   }));
 }
 
+async function getWiseOrderById(orderId: string): Promise<WiseOrderRecord> {
+  const [row] = await db
+    .select({
+      id: wiseOrdersTable.id,
+      clientUserId: wiseOrdersTable.clientUserId,
+      clientName: usersTable.displayName,
+      clientEmail: usersTable.email,
+      tutorKey: wiseOrdersTable.tutorKey,
+      productId: wiseOrdersTable.productId,
+      productName: satProductsTable.name,
+      productSlug: satProductsTable.slug,
+      paymentId: wiseOrdersTable.paymentId,
+      invoiceId: wiseOrdersTable.invoiceId,
+      durationHours: wiseOrdersTable.durationHours,
+      amountCents: wiseOrdersTable.amountCents,
+      currency: wiseOrdersTable.currency,
+      status: wiseOrdersTable.status,
+      referenceCode: wiseOrdersTable.referenceCode,
+      paidAt: wiseOrdersTable.paidAt,
+      canceledAt: wiseOrdersTable.canceledAt,
+      createdAt: wiseOrdersTable.createdAt,
+    })
+    .from(wiseOrdersTable)
+    .leftJoin(usersTable, eq(usersTable.id, wiseOrdersTable.clientUserId))
+    .leftJoin(satProductsTable, eq(satProductsTable.id, wiseOrdersTable.productId))
+    .where(eq(wiseOrdersTable.id, orderId))
+    .limit(1);
+  if (!row) throw new WiseOrderError(404, "Wise order not found");
+  return {
+    ...row,
+    durationHours: asHours(row.durationHours),
+    amountCents: asCents(row.amountCents),
+  };
+}
+
 export async function markWiseOrderPaidAndGrantCredits(args: {
   orderId: string;
   actorUserId: string;
@@ -450,8 +488,7 @@ export async function markWiseOrderPaidAndGrantCredits(args: {
     };
   });
 
-  const listed = (await listWiseOrders(200)).find((row) => row.id === args.orderId);
-  if (!listed) throw new WiseOrderError(404, "Wise order not found");
+  const listed = await getWiseOrderById(args.orderId);
   return { order: listed, grantedHours: result.grantedHours, alreadyPaid: result.alreadyPaid };
 }
 
@@ -494,9 +531,7 @@ export async function cancelWiseOrder(args: {
         .where(and(eq(invoicesTable.id, order.invoiceId), eq(invoicesTable.status, "pending")));
     }
   });
-  const listed = (await listWiseOrders(200)).find((row) => row.id === args.orderId);
-  if (!listed) throw new WiseOrderError(404, "Wise order not found");
-  return listed;
+  return getWiseOrderById(args.orderId);
 }
 
 export function wiseFulfillmentKey(paymentId: string): string {

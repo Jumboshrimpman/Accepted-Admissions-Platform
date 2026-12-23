@@ -26,6 +26,7 @@ export async function grantPaidPurchaseCredits(
           id: string;
           name: string;
           durationHours: unknown;
+          slug?: string | null;
         }
       | null
       | undefined;
@@ -43,6 +44,14 @@ export async function grantPaidPurchaseCredits(
     throw missingProductFulfillmentError(args.payment.id, args.payment.productId);
   }
   const allocations = args.allocations?.filter((item) => item.hours > 0 && item.productId) ?? [];
+  if (allocations.length === 0 && args.product.slug) {
+    const { isSatPackageCheckoutSlug } = await import("./sat-packages.ts");
+    if (isSatPackageCheckoutSlug(args.product.slug)) {
+      throw new Error(
+        `Payment ${args.payment.id} is a package purchase without tutor allocations. Credits were not granted.`,
+      );
+    }
+  }
   if (allocations.length > 0) {
     let insertedAny = false;
     let hours = 0;

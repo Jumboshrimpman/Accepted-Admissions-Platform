@@ -125,6 +125,26 @@ test("Wise checkout stays pending until an administrator grants credits once", a
     const pack = products.find((product) => product.slug === "sat-complete-xavier-eunice-10");
     assert.ok(pack);
     assert.equal(Number(pack.durationHours), 10);
+    const [customProduct] = await db
+      .select({ id: satProductsTable.id })
+      .from(satProductsTable)
+      .where(eq(satProductsTable.slug, "sat-custom-10"))
+      .limit(1);
+    assert.ok(customProduct);
+    const customBypass = await fetch(`${studentServer.baseUrl}/api/payments/wise-checkout`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ productId: customProduct.id }),
+    });
+    assert.equal(customBypass.status, 400);
+    const customBypassBody = (await customBypass.json()) as { error?: string };
+    assert.match(customBypassBody.error ?? "", /two tutors/i);
+    assert.equal(await creditHours(student!.id), 0);
+    const leakedOrders = await db
+      .select({ id: wiseOrdersTable.id })
+      .from(wiseOrdersTable)
+      .where(eq(wiseOrdersTable.clientUserId, student!.id));
+    assert.equal(leakedOrders.length, 0);
 
     const created = await fetch(`${studentServer.baseUrl}/api/payments/wise-checkout`, {
       method: "POST",
