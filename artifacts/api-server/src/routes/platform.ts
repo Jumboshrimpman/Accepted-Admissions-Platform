@@ -396,6 +396,7 @@ import {
 } from "../lib/sat-tutor-pricing";
 import {
   SAT_PACKAGE_PRODUCTS,
+  satStoredCatalogAlignment,
   canBuySatHybridPackage,
   compactPackageAllocations,
   customPackageAllocationsFromBody,
@@ -4867,6 +4868,28 @@ async function ensureSatTutorProducts(): Promise<void> {
         active: true,
       })
       .onConflictDoNothing({ target: satProductsTable.slug });
+    const [stored] = await db
+      .select()
+      .from(satProductsTable)
+      .where(eq(satProductsTable.slug, product.slug))
+      .limit(1);
+    if (!stored) continue;
+    const alignment = satStoredCatalogAlignment(stored);
+    if (!alignment) continue;
+    await db
+      .update(satProductsTable)
+      .set({
+        name: alignment.name,
+        description: alignment.description,
+        durationHours: alignment.durationHours,
+        totalPriceCents: alignment.totalPriceCents,
+        effectiveHourlyRateCents: alignment.effectiveHourlyRateCents,
+        ...(alignment.clearStripeIds
+          ? { stripeProductId: null, stripePriceId: null }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(satProductsTable.id, stored.id));
   }
 }
 

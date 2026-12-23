@@ -50,7 +50,7 @@ test("per-tutor SAT catalog stores the standard rates", () => {
   assert.equal(SAT_TUTOR_PRODUCTS.length, 20);
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "eunice").map((item) => item.totalPriceCents),
-    [13_000, 19_500, 26_000, 117_000],
+    [15_000, 22_500, 30_000, 135_000],
   );
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "victoria").map((item) => item.totalPriceCents),
@@ -62,20 +62,22 @@ test("per-tutor SAT catalog stores the standard rates", () => {
   );
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "nika").map((item) => item.totalPriceCents),
-    [13_000, 19_500, 26_000, 117_000],
+    [15_000, 22_500, 30_000, 135_000],
   );
   assert.deepEqual(
     SAT_TUTOR_PRODUCTS.filter((item) => item.tutorKey === "sophia-lamas").map((item) => item.totalPriceCents),
     [18_000, 27_000, 36_000, 162_000],
   );
-  assert.equal(product("sat-eunice-10").totalPriceCents, 117_000);
-  assert.equal(product("sat-eunice-10").effectiveHourlyRateCents, 11_700);
+  assert.equal(product("sat-eunice-10").totalPriceCents, 135_000);
+  assert.equal(product("sat-eunice-10").effectiveHourlyRateCents, 13_500);
   assert.equal(product("sat-xavier-10").totalPriceCents, 180_000);
   assert.equal(product("sat-xavier-10").durationHours, 10);
-  assert.equal(product("sat-nika-10").totalPriceCents, 117_000);
+  assert.equal(product("sat-nika-10").totalPriceCents, 135_000);
+  assert.equal(product("sat-nika-10").effectiveHourlyRateCents, 13_500);
   assert.equal(product("sat-sophia-lamas-10").totalPriceCents, 162_000);
   assert.equal(product("sat-sophia-lamas-10").effectiveHourlyRateCents, 16_200);
   assert.equal(satBundleHourlyCents(13_000), 11_700);
+  assert.equal(satBundleHourlyCents(15_000), 13_500);
   assert.equal(satBundlePriceCents(15_000), 135_000);
   assert.equal(satBundlePriceCents(20_000), 180_000);
   assert.equal(product("sat-sophia-lamas-60").name, "SAT 1 hour with Sophia");
@@ -100,7 +102,7 @@ test("per-tutor SAT catalog stores the standard rates", () => {
   }), false);
 });
 
-test("Xavier is $200 for Michelle and Sophia, and Michelle keeps Eunice at $130", () => {
+test("Xavier is $200 for Michelle and Sophia, and Eunice is $150 for every client", () => {
   assert.equal(isMichelleMakaremUser(michelle), true);
   assert.equal(isMichelleMakaremUser({ email: "makaremmichelle7@gmail.com" }), true);
   assert.equal(isMichelleMakaremUser(michelleEmail), true);
@@ -115,11 +117,13 @@ test("Xavier is $200 for Michelle and Sophia, and Michelle keeps Eunice at $130"
     assert.equal(displayedSatPriceCents(product("sat-xavier-120"), user), 40_000);
     assert.equal(displayedSatPriceCents(product("sat-xavier-10"), user), 180_000);
     assert.match(displayedSatDescription(product("sat-xavier-60"), user), /\$200\/hour/);
-    assert.equal(displayedSatHourlyCents("eunice", user), 13_000);
-    assert.equal(displayedSatPriceCents(product("sat-eunice-60"), user), 13_000);
-    assert.equal(displayedSatPriceCents(product("sat-eunice-90"), user), 19_500);
-    assert.equal(displayedSatPriceCents(product("sat-eunice-120"), user), 26_000);
+    assert.equal(displayedSatHourlyCents("eunice", user), 15_000);
+    assert.equal(displayedSatPriceCents(product("sat-eunice-60"), user), 15_000);
+    assert.equal(displayedSatPriceCents(product("sat-eunice-90"), user), 22_500);
+    assert.equal(displayedSatPriceCents(product("sat-eunice-120"), user), 30_000);
+    assert.equal(displayedSatPriceCents(product("sat-eunice-10"), user), 135_000);
     assert.equal(displayedSatDescription(product("sat-eunice-60"), user), product("sat-eunice-60").description);
+    assert.match(displayedSatDescription(product("sat-eunice-60"), user), /\$150\/hour/);
     assert.equal(displayedSatPriceCents(product("sat-victoria-90"), user), 19_500);
   }
 
@@ -139,16 +143,9 @@ test("Xavier is $200 for Michelle and Sophia, and Michelle keeps Eunice at $130"
   assert.equal(allowsLegacySatPool("victoria", sophia), true);
 });
 
-test("Nika SAT is $130 for Sophia, $150 for Michelle, and hidden from other clients", () => {
+test("Nika SAT is $150 for Sophia and Michelle, and hidden from other clients", () => {
   for (const user of [sophia, michelle, michelleEmail]) {
     assert.equal(canBookSatTutor("nika", user), true);
-  }
-  assert.equal(displayedSatHourlyCents("nika", sophia), 13_000);
-  assert.equal(displayedSatPriceCents(product("sat-nika-60"), sophia), 13_000);
-  assert.equal(displayedSatPriceCents(product("sat-nika-90"), sophia), 19_500);
-  assert.equal(displayedSatPriceCents(product("sat-nika-120"), sophia), 26_000);
-  assert.match(displayedSatDescription(product("sat-nika-60"), sophia), /with Nika at \$130\/hour/);
-  for (const user of [michelle, michelleEmail]) {
     assert.equal(displayedSatHourlyCents("nika", user), 15_000);
     assert.equal(displayedSatPriceCents(product("sat-nika-60"), user), 15_000);
     assert.equal(displayedSatPriceCents(product("sat-nika-90"), user), 22_500);
@@ -380,9 +377,9 @@ test("admin preview lists one-hour tutor rates for the viewed client", () => {
   assert.deepEqual(
     offers.map((offer) => ({ slug: offer.slug, priceCents: offer.priceCents, durationMinutes: offer.durationMinutes })),
     [
-      { slug: "sat-eunice-60", priceCents: 13_000, durationMinutes: 60 },
+      { slug: "sat-eunice-60", priceCents: 15_000, durationMinutes: 60 },
       { slug: "sat-xavier-60", priceCents: 20_000, durationMinutes: 60 },
-      { slug: "sat-nika-60", priceCents: 13_000, durationMinutes: 60 },
+      { slug: "sat-nika-60", priceCents: 15_000, durationMinutes: 60 },
     ],
   );
   // VICTORIA_BOOKING_ENABLED is false, so Sophia's preview hides Victoria too.
@@ -400,7 +397,7 @@ test("admin preview lists one-hour tutor rates for the viewed client", () => {
   assert.equal(michelleOffers.find((offer) => offer.slug === "sat-xavier-60")?.priceCents, 20_000);
   assert.match(michelleOffers.find((offer) => offer.slug === "sat-xavier-60")?.description ?? "", /\$200\/hour/);
   assert.equal(michelleOffers.find((offer) => offer.slug === "sat-nika-60")?.priceCents, 15_000);
-  assert.equal(michelleOffers.find((offer) => offer.slug === "sat-eunice-60")?.priceCents, 13_000);
+  assert.equal(michelleOffers.find((offer) => offer.slug === "sat-eunice-60")?.priceCents, 15_000);
   assert.equal(michelleOffers.find((offer) => offer.slug === "sat-sophia-lamas-60")?.priceCents, 18_000);
   assert.equal(
     michelleOffers.find((offer) => offer.slug === "sat-sophia-lamas-60")?.name,
@@ -411,7 +408,7 @@ test("admin preview lists one-hour tutor rates for the viewed client", () => {
   assert.deepEqual(
     strangerOffers.map((offer) => ({ slug: offer.slug, priceCents: offer.priceCents })),
     [
-      { slug: "sat-eunice-60", priceCents: 13_000 },
+      { slug: "sat-eunice-60", priceCents: 15_000 },
       { slug: "sat-xavier-60", priceCents: 20_000 },
     ],
   );
@@ -504,31 +501,29 @@ test("Sophia Lamas is a $180 SAT English offer for Michelle only", () => {
 
 test("other clients keep standard SAT prices", () => {
   for (const user of [sophia, otherSatClient, retiredMichelleEmail]) {
-    assert.equal(displayedSatHourlyCents("eunice", user), 13_000);
-    assert.equal(displayedSatPriceCents(product("sat-eunice-60"), user), 13_000);
+    assert.equal(displayedSatHourlyCents("eunice", user), 15_000);
+    assert.equal(displayedSatPriceCents(product("sat-eunice-60"), user), 15_000);
     assert.equal(displayedSatDescription(product("sat-eunice-60"), user), product("sat-eunice-60").description);
-    assert.equal(displayedSatHourlyCents("nika", user), 13_000);
-    assert.equal(displayedSatPriceCents(product("sat-nika-60"), user), 13_000);
+    assert.equal(displayedSatHourlyCents("nika", user), 15_000);
+    assert.equal(displayedSatPriceCents(product("sat-nika-60"), user), 15_000);
     assert.equal(displayedSatHourlyCents("xavier", user), 20_000);
     assert.equal(displayedSatPriceCents(product("sat-xavier-60"), user), 20_000);
   }
 });
 
-test("Michelle's $150 Nika checkout uses price_data; her Eunice checkout keeps the $130 price id", () => {
+test("Nika and Eunice SAT checkout keep the catalog $150 price id", () => {
   const nika = product("sat-nika-60");
-  assert.equal(nika.totalPriceCents, 13_000);
+  assert.equal(nika.totalPriceCents, 15_000);
   assert.equal(isStandardSatTutorProduct({ ...nika, active: true }), true);
   assert.deepEqual(
     checkoutLineItemFields({
       catalogPriceCents: nika.totalPriceCents,
       unitAmountCents: displayedSatPriceCents(nika, michelle),
       stripeProductId: "prod_nika",
-      priceId: "price_nika_130",
+      priceId: "price_nika_150",
     }),
     {
-      "line_items[0][price_data][currency]": "usd",
-      "line_items[0][price_data][unit_amount]": 15_000,
-      "line_items[0][price_data][product]": "prod_nika",
+      "line_items[0][price]": "price_nika_150",
       "line_items[0][quantity]": 1,
     },
   );
@@ -550,10 +545,10 @@ test("Michelle's $150 Nika checkout uses price_data; her Eunice checkout keeps t
       checkoutLineItemFields({
         catalogPriceCents: eunice.totalPriceCents,
         unitAmountCents: displayedSatPriceCents(eunice, user),
-        priceId: "price_eunice_130",
+        priceId: "price_eunice_150",
       }),
       {
-        "line_items[0][price]": "price_eunice_130",
+        "line_items[0][price]": "price_eunice_150",
         "line_items[0][quantity]": 1,
       },
     );

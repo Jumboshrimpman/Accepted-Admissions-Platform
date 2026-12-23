@@ -764,7 +764,7 @@ describe("client availability calendar", () => {
     expect(screen.queryByText("Taito SAT 2026-10-23 ET")).toBeNull();
   });
 
-  test("shows Nika by first name at $130 an hour", () => {
+  test("shows Nika by first name at $150 an hour", () => {
     mocks.tutorsQuery.data = [
       {
         id: "tutor-eunice",
@@ -776,7 +776,7 @@ describe("client availability calendar", () => {
         calendarStatus: "connected",
         providerStatus: "connected",
         serviceName: "SAT",
-        hourlyRateCents: 13000,
+        hourlyRateCents: 15000,
         bookable: true,
       },
       {
@@ -790,7 +790,7 @@ describe("client availability calendar", () => {
         calendarStatus: "disconnected",
         providerStatus: "disconnected",
         serviceName: "SAT",
-        hourlyRateCents: 13000,
+        hourlyRateCents: 15000,
         bookable: false,
       },
     ];
@@ -798,7 +798,7 @@ describe("client availability calendar", () => {
     render(<BookingCard />);
     expect(screen.getByRole("tab", { name: "Nika" })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Nika Raiffe" })).toBeNull();
-    expect(screen.getByText("$130/hr · Not bookable until Google Calendar is connected")).toBeTruthy();
+    expect(screen.getByText("$150/hr · Not bookable until Google Calendar is connected")).toBeTruthy();
     expect(screen.queryByText("Nika Raiffe")).toBeNull();
   });
 

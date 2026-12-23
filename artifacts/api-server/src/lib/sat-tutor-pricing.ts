@@ -8,15 +8,14 @@
  * tutor and book only that tutor. Xavier's $200 hours never come from the
  * legacy $130 pool.
  *
- * Nika's SAT rows are $130/hour. The shared SAT catalog shows every standard
+ * Nika's SAT rows are $150/hour. The shared SAT catalog shows every standard
  * tutor to every self-serve client, so Nika is limited to Sophia Sleiman,
  * Michelle Makarem, and Sama's test student. Nika-tagged hours do not book
  * another tutor. Sophia Sleiman's legacy $130 pool can also book Nika, one
  * ledger hour per session hour. Neel's College Consulting prices are a separate catalog.
  *
- * Michelle Makarem's Nika rate is computed per request at $150. Xavier is $200
- * for every student, including Michelle and Sophia Sleiman. Eunice stays at the
- * standard $130. Sophia Lamas's SAT English rows are $180/hour and are offered
+ * Xavier is $200 for every student, including Michelle and Sophia Sleiman.
+ * Eunice is $150. Sophia Lamas's SAT English rows are $180/hour and are offered
  * to Michelle only. Sophia Lamas never accepts the legacy $130 pool.
  */
 
@@ -65,18 +64,14 @@ export function withSatTutorSpecialtyTags(
 /** Sophia Sleiman. Nika's SAT portal also includes Michelle and Sama's test student. */
 export const SOPHIA_SLEIMAN_SAT_USER_ID = "bf530aa6-faaa-43df-b3cf-140026f3313e";
 
-export const MICHELLE_NIKA_SAT_HOURLY_CENTS = 15_000;
+export const EUNICE_SAT_HOURLY_CENTS = 15_000;
+export const NIKA_SAT_HOURLY_CENTS = 15_000;
 export const SOPHIA_LAMAS_SAT_HOURLY_CENTS = 18_000;
 export const SAT_BUNDLE_HOURS = 10;
 export const SAT_BUNDLE_DISCOUNT = 0.1;
 
-/** Michelle-only hourly overrides. Stored catalog rows and Stripe prices keep the standard rate. */
-const MICHELLE_SAT_HOURLY_OVERRIDES: Partial<Record<SatTutorKey, number>> = {
-  nika: MICHELLE_NIKA_SAT_HOURLY_CENTS,
-};
-
 const SAT_TUTORS = [
-  { key: "eunice" as const, firstName: "Eunice", fullName: "Eunice Chon", hourlyCents: 13_000 },
+  { key: "eunice" as const, firstName: "Eunice", fullName: "Eunice Chon", hourlyCents: EUNICE_SAT_HOURLY_CENTS },
   {
     key: "victoria" as const,
     firstName: "Victoria",
@@ -84,7 +79,7 @@ const SAT_TUTORS = [
     hourlyCents: 13_000,
   },
   { key: "xavier" as const, firstName: "Xavier", fullName: "Xavier Morales", hourlyCents: 20_000 },
-  { key: "nika" as const, firstName: "Nika", fullName: "Nika Raiffe", hourlyCents: 13_000 },
+  { key: "nika" as const, firstName: "Nika", fullName: "Nika Raiffe", hourlyCents: NIKA_SAT_HOURLY_CENTS },
   {
     key: "sophia-lamas" as const,
     firstName: "Sophia",
@@ -243,12 +238,8 @@ export function isStandardSatTutorProduct(product: {
 
 export function displayedSatHourlyCents(
   tutorKey: SatTutorKey,
-  user: MichelleIdentity | null | undefined,
+  _user: MichelleIdentity | null | undefined,
 ): number {
-  if (isMichelleMakaremUser(user)) {
-    const override = MICHELLE_SAT_HOURLY_OVERRIDES[tutorKey];
-    if (override !== undefined) return override;
-  }
   return SAT_TUTORS.find((tutor) => tutor.key === tutorKey)!.hourlyCents;
 }
 

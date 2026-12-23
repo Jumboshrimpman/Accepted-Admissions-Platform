@@ -160,10 +160,10 @@ beforeEach(() => {
             id: "prod-eunice-60",
             slug: "sat-eunice-60",
             name: "SAT 1 hour with Eunice",
-            description: "One prepaid 60-minute SAT tutoring credit with Eunice at $130/hour.",
+            description: "One prepaid 60-minute SAT tutoring credit with Eunice at $150/hour.",
             durationHours: 1,
-            totalPriceCents: 13000,
-            effectiveHourlyRateCents: 13000,
+            totalPriceCents: 15000,
+            effectiveHourlyRateCents: 15000,
           },
           {
             id: "prod-xavier-60",
@@ -189,10 +189,10 @@ beforeEach(() => {
             name: "Complete SAT (6 Xavier + 4 Eunice)",
             description: "Ten prepaid SAT sessions: 6 Xavier + 4 Eunice. Save 10% with this hybrid package.",
             durationHours: 10,
-            totalPriceCents: 154800,
-            effectiveHourlyRateCents: 15480,
-            regularPriceCents: 172000,
-            savingsCents: 17200,
+            totalPriceCents: 162000,
+            effectiveHourlyRateCents: 16200,
+            regularPriceCents: 180000,
+            savingsCents: 18000,
           },
         ],
       };
@@ -241,6 +241,7 @@ describe("portal SAT book/pay", () => {
     expect(screen.getByTestId("portal-sat-offer-prod-10").textContent).toContain("$1,300");
     expect(screen.getByTestId("portal-sat-offer-prod-10").textContent).toContain("10 credits");
     expect(screen.getByTestId("portal-sat-rate-note").textContent).toMatch(/Standard 2027 rates apply/);
+    expect(screen.getByTestId("portal-sat-offer-prod-eunice-60").textContent).toContain("$150");
     expect(screen.getByTestId("portal-sat-offer-prod-xavier-60").textContent).toContain("Single Session");
     expect(screen.getByTestId("portal-sat-offer-prod-xavier-10").textContent).toContain("10-Session Package (Save 10%)");
     expect(screen.getByTestId("portal-sat-offer-prod-xavier-10").textContent).toContain("$1,800");
@@ -252,7 +253,7 @@ describe("portal SAT book/pay", () => {
     expect(screen.getByTestId("button-portal-sat-checkout-prod-xavier-60").textContent).toContain("Pay by Card (Stripe)");
     expect(screen.getByTestId("button-portal-sat-wise-prod-xavier-10").textContent).toContain("Pay with Wise");
     expect(screen.getByTestId("portal-sat-hybrid-packages").textContent).toContain("Complete SAT (6 Xavier + 4 Eunice)");
-    expect(screen.getByTestId("portal-sat-offer-prod-hybrid-eunice").textContent).toContain("$1,548");
+    expect(screen.getByTestId("portal-sat-offer-prod-hybrid-eunice").textContent).toContain("$1,620");
     expect(screen.getByTestId("portal-sat-custom-package").textContent).toContain("Customize your package");
     expect(screen.getByTestId("portal-sat-custom-package").textContent).toMatch(
       /Working with multiple tutors/,
@@ -261,7 +262,7 @@ describe("portal SAT book/pay", () => {
     fireEvent.change(screen.getByTestId("select-custom-tutor-two"), { target: { value: "eunice" } });
     fireEvent.change(screen.getByTestId("input-custom-hours-one"), { target: { value: "6" } });
     fireEvent.change(screen.getByTestId("input-custom-hours-two"), { target: { value: "4" } });
-    expect(screen.getByTestId("portal-sat-custom-quote").textContent).toContain("$1,548");
+    expect(screen.getByTestId("portal-sat-custom-quote").textContent).toContain("$1,620");
     expect(screen.queryByTestId("portal-sat-offer-prod-test")).toBeNull();
     expect(screen.queryByText(/^test$/)).toBeNull();
     expect(screen.getByTestId("portal-sat-upcoming")).toBeTruthy();

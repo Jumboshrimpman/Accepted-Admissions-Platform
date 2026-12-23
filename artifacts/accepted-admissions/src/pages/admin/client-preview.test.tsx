@@ -1142,7 +1142,7 @@ describe("administrator client preview", () => {
           tagline: "Columbia",
           biography: "Nika biography.",
           photoUrl: "/media/team/nika-raiffe.png",
-          hourlyRateCents: 13000,
+          hourlyRateCents: 15000,
           prepaidHours: 0,
           calendarConnected: true,
           comingSoon: false,
@@ -1156,7 +1156,7 @@ describe("administrator client preview", () => {
           tagline: "Harvard",
           biography: "Eunice biography.",
           photoUrl: "/media/team/eunice-chon.jpg",
-          hourlyRateCents: 13000,
+          hourlyRateCents: 15000,
           prepaidHours: 0,
           calendarConnected: true,
           comingSoon: false,
@@ -1190,8 +1190,8 @@ describe("administrator client preview", () => {
     expect((screen.getByTestId("billing-history") as HTMLDetailsElement).open).toBe(false);
     expect(root.lastElementChild).toBe(screen.getByTestId("billing-history"));
     expect(screen.getByTestId("sophia-preview-tutor-xavier").textContent).toContain("$200/hr");
-    expect(screen.getByTestId("sophia-preview-tutor-nika").textContent).toContain("$130/hr");
-    expect(screen.getByTestId("sophia-preview-tutor-eunice").textContent).toContain("$130/hr");
+    expect(screen.getByTestId("sophia-preview-tutor-nika").textContent).toContain("$150/hr");
+    expect(screen.getByTestId("sophia-preview-tutor-eunice").textContent).toContain("$150/hr");
     expect(screen.getByTestId("sophia-preview-tutor-victoria").textContent).toContain("$130/hr");
     expect(screen.queryByTestId("sophia-preview-victoria-coming-soon")).toBeNull();
     expect(screen.getByTestId("sophia-preview-status-victoria").textContent).toContain("Coming soon");

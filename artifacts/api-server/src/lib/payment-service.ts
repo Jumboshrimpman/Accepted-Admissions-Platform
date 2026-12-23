@@ -460,8 +460,8 @@ export async function ensureStripePrice(product: typeof satProductsTable.$inferS
 }
 
 /**
- * Catalog checkouts reuse the stored Stripe Price. A per-client override, such
- * as Michelle's $150 Nika hour, sends price_data and does not replace that Price.
+ * Catalog checkouts reuse the stored Stripe Price. A per-client override sends
+ * price_data and does not replace that Price.
  */
 export function checkoutLineItemFields(args: {
   catalogPriceCents: number;

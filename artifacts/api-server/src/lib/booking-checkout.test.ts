@@ -127,14 +127,14 @@ test("Sophia is an SAT client and prefers a per-tutor product when that row exis
 
 test("Nika SAT checkout stays on sat-nika and consulting Nika stays at $100", () => {
   const satNika = [
-    product("sat-nika-60", 1, 13_000),
-    product("sat-nika-90", 1.5, 19_500),
-    product("sat-nika-120", 2, 26_000),
+    product("sat-nika-60", 1, 15_000),
+    product("sat-nika-90", 1.5, 22_500),
+    product("sat-nika-120", 2, 30_000),
   ];
   const cases = [
-    [60, "sat-nika-60", 13_000],
-    [90, "sat-nika-90", 19_500],
-    [120, "sat-nika-120", 26_000],
+    [60, "sat-nika-60", 15_000],
+    [90, "sat-nika-90", 22_500],
+    [120, "sat-nika-120", 30_000],
   ] as const;
   for (const [minutes, slug, cents] of cases) {
     const selected = selectBookingCheckoutProduct({

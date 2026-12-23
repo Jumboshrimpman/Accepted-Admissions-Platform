@@ -182,12 +182,12 @@ test("client preview books the assigned SAT tutor and lists the active catalog",
     assert.deepEqual(
       body.previewOffers.map((offer) => ({ slug: offer.slug, priceCents: offer.priceCents })),
       [
-        { slug: "sat-eunice-60", priceCents: 13_000 },
+        { slug: "sat-eunice-60", priceCents: 15_000 },
         { slug: "sat-xavier-60", priceCents: 20_000 },
       ],
     );
     assert.equal(body.previewOffer.name, "SAT 1 hour with Eunice");
-    assert.equal(body.previewOffer.priceCents, 13_000);
+    assert.equal(body.previewOffer.priceCents, 15_000);
   } finally {
     await administratorServer?.close();
     if (previousAdminIds === undefined) {

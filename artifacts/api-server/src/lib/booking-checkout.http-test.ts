@@ -509,7 +509,7 @@ test("direct checkout and credit pools apply to every bookable client", async (t
         tutorProfileId: euniceProfile!.id,
         durationMinutes: 60,
         slug: "sat-eunice-60",
-        cents: 13_000,
+        cents: 15_000,
       },
     ];
     const hiddenVictoria = await postJson(satServer.baseUrl, "/api/payments/checkout", {
