@@ -740,6 +740,23 @@ export default function PortalSat() {
         </p>
       ) : null}
 
+      <Card data-testid="portal-sat-upcoming">
+        <CardHeader>
+          <CardTitle>Upcoming sessions</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <BookingCard
+            variant="sessions"
+            collegeConsulting={collegeConsulting}
+            consultingCatalog={samaTrial && collegeConsulting}
+            hideTitle
+            initialRemainingHours={remainingHours}
+            initialPurchasedHours={purchasedHours}
+            fallbackSessions={upcomingSat}
+          />
+        </CardContent>
+      </Card>
+
           <CollapsibleBookingSection collapsed title={bookingSectionTitle}>
             <div className="space-y-3">
             <CollapsiblePurchaseSection
@@ -1120,23 +1137,6 @@ export default function PortalSat() {
             </CollapsiblePurchaseSection>
             </div>
           </CollapsibleBookingSection>
-
-      <Card data-testid="portal-sat-upcoming">
-        <CardHeader>
-          <CardTitle>Upcoming sessions</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <BookingCard
-            variant="sessions"
-            collegeConsulting={collegeConsulting}
-            consultingCatalog={samaTrial && collegeConsulting}
-            hideTitle
-            initialRemainingHours={remainingHours}
-            initialPurchasedHours={purchasedHours}
-            fallbackSessions={upcomingSat}
-          />
-        </CardContent>
-      </Card>
 
           {collegeConsulting ? (
             <EssayEditingOffer products={products.filter((product) => isEssayProductSlug(product.slug))} />

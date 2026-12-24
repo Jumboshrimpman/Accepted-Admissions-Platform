@@ -287,7 +287,7 @@ describe("portal SAT book/pay", () => {
     expect(screen.queryByText(/pay for that exact session and come back booked/i)).toBeNull();
     expect(screen.queryByText(/Purchase prepaid hours and book/i)).toBeNull();
     const pageText = screen.getByTestId("portal-sat-page").textContent ?? "";
-    expect(pageText.indexOf("Book Here")).toBeLessThan(pageText.indexOf("Upcoming sessions"));
+    expect(pageText.indexOf("Upcoming sessions")).toBeLessThan(pageText.indexOf("Book Here"));
     expect(pageText.indexOf("Book sessions")).toBeLessThan(pageText.indexOf("Book a package"));
     expect(pageText.indexOf("Book a package")).toBeLessThan(pageText.indexOf("Book a tutor"));
     expect(screen.queryByText("Purchase SAT hours")).toBeNull();
