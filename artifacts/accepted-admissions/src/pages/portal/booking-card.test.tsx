@@ -80,7 +80,7 @@ vi.mock("@workspace/api-client-react", () => ({
   useRescheduleBookingSession: () => mocks.rescheduleBooking,
 }));
 
-import { BookingCard, clientTutorBookingStatus, resolveBookableTutorId, uniquePortalBookingTutors } from "./booking-card";
+import { BookingCard, clientAvailabilityPanelStatus, clientTutorBookingStatus, resolveBookableTutorId, uniquePortalBookingTutors } from "./booking-card";
 
 function chooseTutorAndDuration(tutorName: string | RegExp = /Xavier\b/i, duration = "1 hour") {
   fireEvent.click(screen.getByRole("button", { name: tutorName }));
@@ -91,7 +91,31 @@ test("tutor cards show client-facing booking status without hourly rates", () =>
   expect(clientTutorBookingStatus({ bookable: true, providerStatus: "connected" })).toBe("Available to book");
   expect(clientTutorBookingStatus({ bookable: true, providerStatus: "disconnected" })).toBe("Available to book");
   expect(clientTutorBookingStatus({ bookable: false, providerStatus: "connected" })).toBe("No open times yet");
-  expect(clientTutorBookingStatus({ bookable: false, providerStatus: "disconnected" })).toBe("Calendar syncing");
+  expect(clientTutorBookingStatus({ bookable: false, providerStatus: "disconnected" })).toBe("Availability coming soon");
+});
+
+test("availability panel never calls a bookable tutor calendar disconnected", () => {
+  expect(
+    clientAvailabilityPanelStatus({
+      tutor: { bookable: true, providerStatus: "connected", calendarStatus: "connected" },
+      availabilityProviderStatus: "disconnected",
+      slotCount: 2,
+    }),
+  ).toBeNull();
+  expect(
+    clientAvailabilityPanelStatus({
+      tutor: { bookable: true, providerStatus: "connected" },
+      availabilityProviderStatus: "connected",
+      slotCount: 0,
+    }),
+  ).toBe("No open times yet");
+  expect(
+    clientAvailabilityPanelStatus({
+      tutor: { bookable: false, providerStatus: "disconnected" },
+      availabilityProviderStatus: "disconnected",
+      slotCount: 0,
+    }),
+  ).toBe("Availability coming soon");
 });
 
 test("booking tutor pills keep one Sophia and prefer the connected record", () => {
@@ -206,6 +230,13 @@ afterAll(() => {
 });
 
 describe("client availability calendar", () => {
+  test("hides the prepaid hours pill when the portal already shows remaining credits", () => {
+    render(<BookingCard hideTitle hideBookedSessions />);
+    expect(screen.queryByText(/^\d+(\.\d+)? prepaid hours?$/i)).toBeNull();
+    expect(screen.queryByText("Checking balance…")).toBeNull();
+    expect(screen.queryByText("Book a prepaid SAT session")).toBeNull();
+  });
+
   test("asks for a tutor and duration before showing times", () => {
     render(<BookingCard />);
     expect(screen.queryByRole("button", { name: "1 hour" })).toBeNull();
@@ -246,6 +277,19 @@ describe("client availability calendar", () => {
   });
 
   test("does not show a calendar when the provider is disconnected", () => {
+    mocks.tutorsQuery.data = [
+      {
+        id: "tutor-xavier",
+        name: "Xavier Morales",
+        title: "SAT Tutor",
+        photoUrl: null,
+        biography: "Xavier helps students strengthen SAT reasoning.",
+        subjects: ["SAT", "Math"],
+        calendarStatus: "disconnected",
+        providerStatus: "disconnected",
+        bookable: false,
+      },
+    ];
     mocks.availabilityQuery.data = {
       tutor: { timezone: tutorTimezone },
       providerStatus: "disconnected",
@@ -255,7 +299,8 @@ describe("client availability calendar", () => {
     render(<BookingCard />);
     chooseTutorAndDuration();
 
-    expect(screen.getByText("Calendar syncing. No open times yet.")).toBeTruthy();
+    expect(screen.getAllByText("Availability coming soon").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Calendar disconnected")).toBeNull();
     expect(screen.queryByText("Dates with open times are available to select.")).toBeNull();
   });
 
@@ -272,7 +317,39 @@ describe("client availability calendar", () => {
     await waitFor(() => {
       expect(screen.getByText("Available times with Xavier")).toBeTruthy();
     });
-    expect(screen.queryByText("Calendar syncing. No open times yet.")).toBeNull();
+    expect(screen.queryByText("Availability coming soon")).toBeNull();
+    expect(screen.queryByText("Calendar disconnected")).toBeNull();
+    expect(screen.getByText(tutorTime(firstSlot))).toBeTruthy();
+  });
+
+  test("does not show Calendar disconnected when a bookable tutor still has open times", async () => {
+    mocks.tutorsQuery.data = [
+      {
+        id: "tutor-sophia",
+        name: "Sophia Lamas",
+        title: "SAT English Tutor",
+        photoUrl: null,
+        biography: "Sophia coaches SAT English.",
+        subjects: ["SAT"],
+        calendarStatus: "connected",
+        providerStatus: "connected",
+        bookable: true,
+      },
+    ];
+    mocks.availabilityQuery.data = {
+      tutor: { timezone: tutorTimezone },
+      providerStatus: "disconnected",
+      slots: [firstSlot],
+    };
+
+    render(<BookingCard />);
+    chooseTutorAndDuration(/Sophia/, "1.5 hours");
+
+    await waitFor(() => {
+      expect(screen.getByText("Available times with Sophia")).toBeTruthy();
+    });
+    expect(screen.getByText("Available to book")).toBeTruthy();
+    expect(screen.queryByText("Calendar disconnected")).toBeNull();
     expect(screen.getByText(tutorTime(firstSlot))).toBeTruthy();
   });
   test("shows tutor biography and switches calendars between tutors", async () => {
@@ -374,7 +451,7 @@ describe("client availability calendar", () => {
     expect(screen.queryByText(/admitted to Brown and Yale/)).toBeNull();
     fireEvent.click(screen.getByTestId("booking-tutor-bio-tutor-victoria"));
     expect(screen.getByText(/admitted to Brown and Yale/)).toBeTruthy();
-    expect(screen.getByText("Calendar syncing")).toBeTruthy();
+    expect(screen.getByText("Availability coming soon")).toBeTruthy();
     expect(screen.queryByText(/Not bookable until Google Calendar is connected/)).toBeNull();
     expect(screen.queryByTestId("booking-tutor-bio-tutor-blank")).toBeNull();
     const photo = screen.getByRole("button", { name: /^Victoria\b/i }).querySelector("img");
@@ -832,7 +909,7 @@ describe("client availability calendar", () => {
     render(<BookingCard />);
     expect(screen.getByRole("button", { name: /^Nika\b/i })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Nika" })).toBeNull();
-    expect(screen.getByText("Calendar syncing")).toBeTruthy();
+    expect(screen.getByText("Availability coming soon")).toBeTruthy();
     expect(screen.queryByText(/\$150\/hr/)).toBeNull();
     expect(screen.queryByText("Nika Raiffe")).toBeNull();
   });

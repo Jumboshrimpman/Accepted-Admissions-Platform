@@ -18,6 +18,7 @@ import {
   previewOffersFromSatTutorProducts,
   satDebitPlan,
   satSpendableHours,
+  satTutorCreditBalances,
   satTutorKeyForName,
   satTutorSpecialtyTags,
   withSatTutorSpecialtyTags,
@@ -550,6 +551,28 @@ test("Nika and Eunice SAT checkout keep the catalog $150 price id", () => {
       },
     );
   }
+});
+
+test("SAT credit balances keep tagged tutor hours separate from unassigned prepaid hours", () => {
+  const products = [
+    { id: "eunice-60", slug: "sat-eunice-60" },
+    { id: "xavier-60", slug: "sat-xavier-60" },
+    { id: "legacy-60", slug: "single-sat-session" },
+  ];
+  const entries = [
+    { entryType: "original", hours: 2, productId: "eunice-60" },
+    { entryType: "original", hours: 1, productId: "xavier-60" },
+    { entryType: "original", hours: 1.5, productId: "legacy-60" },
+    { entryType: "original", hours: 1, productId: null },
+  ];
+  const breakdown = satTutorCreditBalances(entries, products, 5.5);
+  assert.equal(breakdown.tutorBalances.find((tutor) => tutor.tutorKey === "eunice")?.hours, 2);
+  assert.equal(breakdown.tutorBalances.find((tutor) => tutor.tutorKey === "xavier")?.hours, 1);
+  assert.equal(breakdown.tutorBalances.find((tutor) => tutor.tutorKey === "nika")?.hours, 0);
+  assert.equal(breakdown.tutorBalances.some((tutor) => tutor.tutorKey === "victoria"), false);
+  assert.equal(breakdown.unassignedHours, 2.5);
+  const tagged = breakdown.tutorBalances.reduce((total, tutor) => total + tutor.hours, 0);
+  assert.equal(tagged + breakdown.unassignedHours, 5.5);
 });
 
 test("SAT specialty tags mark Xavier as math and counseling, Sophia as English, and Eunice and Nika as English", () => {

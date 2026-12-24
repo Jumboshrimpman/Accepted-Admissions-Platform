@@ -168,9 +168,9 @@ function BookingTutorOption({
                   tutor.providerStatus === "connected" ? "bg-emerald-500" : "bg-amber-500"
                 }`}
                 title={
-                  tutor.providerStatus === "connected"
+                  tutor.providerStatus === "connected" || tutor.bookable
                     ? "Calendar connected"
-                    : "Calendar connection needed"
+                    : "Availability coming soon"
                 }
               />
             </div>
@@ -244,7 +244,27 @@ export function clientTutorBookingStatus(tutor: {
   if (tutor.comingSoon) return "Coming soon";
   if (tutor.bookable) return "Available to book";
   if (tutor.providerStatus === "connected") return "No open times yet";
-  return "Calendar syncing";
+  return "Availability coming soon";
+}
+
+export function clientAvailabilityPanelStatus(input: {
+  tutor?: {
+    bookable?: boolean | null;
+    providerStatus?: string | null;
+    calendarStatus?: string | null;
+  } | null;
+  availabilityProviderStatus?: string | null;
+  slotCount: number;
+}): string | null {
+  const tutorConnected =
+    input.tutor?.providerStatus === "connected" ||
+    input.tutor?.calendarStatus === "connected" ||
+    input.tutor?.bookable === true;
+  if (tutorConnected) {
+    return input.slotCount > 0 ? null : "No open times yet";
+  }
+  if (input.availabilityProviderStatus === "connected" && input.slotCount > 0) return null;
+  return "Availability coming soon";
 }
 
 export function uniquePortalBookingTutors<T extends {
@@ -846,21 +866,21 @@ export function BookingCard({
 
   return (
     <Card id="booking-schedule" className="border-primary/15 shadow-lg shadow-primary/5 scroll-mt-24">
+      {hideTitle ? null : (
       <CardHeader>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            {hideTitle ? null : (
               <CardTitle className="flex items-center gap-2 text-xl">
                 <CalendarClock className="h-5 w-5 text-primary" />
                 {collegeConsulting ? "Book a College Consulting session" : "Book a prepaid SAT session"}
               </CardTitle>
-            )}
           </div>
           <Badge variant="secondary" className="w-fit rounded-full px-3 py-1">
             {prepaidHoursBadgeLabel(selectedTutorHours, purchasedHours, upcomingReserved.length > 0)}
           </Badge>
         </div>
       </CardHeader>
+      )}
       <CardContent className="space-y-6">
         {creditError && <p className="text-sm text-muted-foreground">{creditError}</p>}
         {tutorsLoading ? (
@@ -937,19 +957,33 @@ export function BookingCard({
                       Showing times through {format(rangeEnd, "MMM d")} in {clientTimezoneCaption(displayTimezone)}.
                     </p>
                   </div>
-                  {availabilityQuery.data?.providerStatus === "disconnected" && (
-                    <span className="text-xs font-medium text-amber-700">Calendar disconnected</span>
-                  )}
+                  {(() => {
+                    const panelStatus = clientAvailabilityPanelStatus({
+                      tutor: selectedTutor,
+                      availabilityProviderStatus: availabilityQuery.data?.providerStatus,
+                      slotCount: availableSlots.length,
+                    });
+                    if (!panelStatus || availabilityQuery.isLoading) return null;
+                    return (
+                      <span
+                        className="text-xs font-medium text-muted-foreground"
+                        data-testid="booking-availability-status"
+                      >
+                        {panelStatus}
+                      </span>
+                    );
+                  })()}
                 </div>
                 {availabilityQuery.isLoading ? (
                   <p className="mt-4 text-sm text-muted-foreground">Checking live availability…</p>
-                ) : availabilityQuery.data?.providerStatus === "disconnected" && availableSlots.length === 0 ? (
-                  <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                    <Link2 className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>Calendar syncing. No open times yet.</span>
-                  </div>
                 ) : availableSlots.length === 0 ? (
-                   <p className="mt-4 text-sm text-muted-foreground">{portalTutorFirstName(selectedTutor.name)} has no open times in this window. Please check again soon.</p>
+                   <p className="mt-4 text-sm text-muted-foreground" data-testid="booking-availability-empty">
+                     {clientAvailabilityPanelStatus({
+                       tutor: selectedTutor,
+                       availabilityProviderStatus: availabilityQuery.data?.providerStatus,
+                       slotCount: 0,
+                     }) ?? `${portalTutorFirstName(selectedTutor.name)} has no open times in this window. Please check again soon.`}
+                   </p>
                 ) : (
                   <div className="mt-4 grid items-start gap-5 lg:grid-cols-[minmax(18rem,0.9fr)_minmax(16rem,1fr)]">
                     <div

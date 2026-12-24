@@ -391,6 +391,7 @@ import {
   satSpendableHours,
   satTutorHourSlug,
   satTutorKeyForName,
+  satTutorCreditBalances,
   satTutorKeyForSlug,
   withSatTutorSpecialtyTags,
   satTutorProductSortKey,
@@ -11542,10 +11543,42 @@ router.get("/credits", async (req: AuthedRequest, res): Promise<void> => {
     }
   }
   const creditSummary = creditHoursSummary(visibleEntries);
+  const consultingCredits = collegeConsultingServiceRequested(req.query.service);
+  let tutorBalances: Array<{ tutorKey: string; name: string; hours: number }> = [];
+  let unassignedHours = creditSummary.remainingHours;
+  if (consultingCredits) {
+    const consultingProducts = await db
+      .select({ id: satProductsTable.id, slug: satProductsTable.slug })
+      .from(satProductsTable)
+      .where(inArray(satProductsTable.slug, [...COLLEGE_CONSULTING_SLUGS]));
+    const consultingRows = consultingTutorCredits({
+      entries: visibleEntries,
+      products: consultingProducts,
+      calendars: {},
+    });
+    tutorBalances = consultingRows.map((tutor) => ({
+      tutorKey: tutor.tutorKey,
+      name: tutor.name,
+      hours: tutor.prepaidHours,
+    }));
+    const taggedHours = tutorBalances.reduce((total, tutor) => total + tutor.hours, 0);
+    unassignedHours = Math.max(0, Math.round((creditSummary.remainingHours - taggedHours) * 100) / 100);
+  } else {
+    const catalog = await satCreditCatalog();
+    const satBreakdown = satTutorCreditBalances(
+      visibleEntries,
+      catalog,
+      creditSummary.remainingHours,
+    );
+    tutorBalances = satBreakdown.tutorBalances;
+    unassignedHours = satBreakdown.unassignedHours;
+  }
   res.json({
     readOnly: req.appUser!.role === "viewer",
     ...creditSummary,
     remainingHours: creditSummary.remainingHours,
+    tutorBalances,
+    unassignedHours,
     entries: visibleEntries,
     providerStatus: {
       payments: process.env.STRIPE_WEBHOOK_SECRET

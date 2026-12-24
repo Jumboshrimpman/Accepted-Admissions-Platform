@@ -349,6 +349,42 @@ export function satSpendableHours(
   return roundCreditHours(tutorHours + legacySatHours(entries, args.legacyProductIds));
 }
 
+const SAT_CREDIT_DISPLAY_ORDER: SatTutorKey[] = ["eunice", "nika", "sophia-lamas", "xavier", "victoria"];
+
+export type SatTutorCreditBalance = {
+  tutorKey: SatTutorKey;
+  name: string;
+  hours: number;
+};
+
+/** Tagged remaining hours per tutor, plus leftover untagged/legacy hours so the rows add up to the ledger total. */
+export function satTutorCreditBalances(
+  entries: readonly SatLedgerEntry[],
+  products: ReadonlyArray<{ id: string; slug: string }>,
+  remainingHours: number,
+): { tutorBalances: SatTutorCreditBalance[]; unassignedHours: number } {
+  const hoursByTutor = new Map<SatTutorKey, number>();
+  for (const tutorKey of SAT_TUTOR_KEYS) {
+    const productIds = products
+      .filter((product) => satTutorKeyForSlug(product.slug) === tutorKey)
+      .map((product) => product.id);
+    hoursByTutor.set(tutorKey, remainingCreditHoursForProducts(entries, productIds));
+  }
+  const taggedHours = roundCreditHours(
+    [...hoursByTutor.values()].reduce((total, hours) => total + hours, 0),
+  );
+  const tutorBalances = SAT_CREDIT_DISPLAY_ORDER.flatMap((tutorKey) => {
+    const hours = hoursByTutor.get(tutorKey) ?? 0;
+    if (tutorKey === "victoria" && hours <= 0) return [];
+    const spec = SAT_TUTORS.find((tutor) => tutor.key === tutorKey);
+    return [{ tutorKey, name: spec?.firstName ?? tutorKey, hours }];
+  });
+  return {
+    tutorBalances,
+    unassignedHours: roundCreditHours(Math.max(0, remainingHours - taggedHours)),
+  };
+}
+
 export type SatDebit = { productId: string | null; hours: number };
 
 export function satDebitPlan(

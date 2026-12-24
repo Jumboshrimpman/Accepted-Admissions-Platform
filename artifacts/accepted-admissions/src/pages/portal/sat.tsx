@@ -292,6 +292,10 @@ export default function PortalSat() {
   const [ledgerHours, setLedgerHours] = useState<number | null>(null);
   const [ledgerPurchasedHours, setLedgerPurchasedHours] = useState<number | null>(null);
   const [ledgerUsedHours, setLedgerUsedHours] = useState<number | null>(null);
+  const [tutorCreditBalances, setTutorCreditBalances] = useState<
+    Array<{ tutorKey: string; name: string; hours: number }>
+  >([]);
+  const [unassignedCreditHours, setUnassignedCreditHours] = useState(0);
   const [creditPollTimedOut, setCreditPollTimedOut] = useState(false);
   const [reconcilingPayment, setReconcilingPayment] = useState(false);
   const query = location.includes("?") ? location.slice(location.indexOf("?") + 1) : "";
@@ -372,6 +376,40 @@ export default function PortalSat() {
       cancelled = true;
     };
   }, [collegeConsulting, dashboard.isLoading, userLoading]);
+
+  useEffect(() => {
+    if (userLoading || dashboard.isLoading) return;
+    let cancelled = false;
+    fetch(apiPath(collegeConsulting ? "/api/credits?service=college-consulting" : "/api/credits"))
+      .then(async (response) => {
+        if (!response.ok) throw new Error("credits");
+        return response.json() as Promise<{
+          tutorBalances?: Array<{ tutorKey?: string; name?: string; hours?: number }>;
+          unassignedHours?: number;
+        }>;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        const balances = Array.isArray(data.tutorBalances)
+          ? data.tutorBalances.flatMap((row) => {
+              const hours = asCreditHours(row.hours);
+              if (!row.tutorKey || !row.name || hours === null) return [];
+              return [{ tutorKey: row.tutorKey, name: row.name, hours }];
+            })
+          : [];
+        setTutorCreditBalances(balances);
+        setUnassignedCreditHours(asCreditHours(data.unassignedHours) ?? 0);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTutorCreditBalances([]);
+          setUnassignedCreditHours(0);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [collegeConsulting, dashboard.isLoading, userLoading, ledgerHours]);
 
   useEffect(() => {
     if (!awaitingWebhook || dashboard.isLoading || !dashboard.data || baselineHours !== null) return;
@@ -760,15 +798,65 @@ export default function PortalSat() {
           <CollapsibleBookingSection collapsed title={bookingSectionTitle}>
             <div className="space-y-3">
             <CollapsiblePurchaseSection
+              testId="portal-sat-remaining-credits"
+              title="Remaining credits"
+            >
+              <div className="space-y-3" data-testid="portal-sat-remaining-credits-breakdown">
+                {(tutorCreditBalances.length > 0
+                  ? tutorCreditBalances
+                  : collegeConsulting
+                    ? (dashboard.data?.credits.collegeConsultingTutors ?? []).map((tutor) => ({
+                        tutorKey: tutor.tutorKey,
+                        name: tutor.name,
+                        hours: tutor.prepaidHours,
+                      }))
+                    : []
+                ).map((tutor) => (
+                  <div
+                    key={tutor.tutorKey}
+                    className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3"
+                    data-testid={`portal-sat-remaining-credits-${tutor.tutorKey}`}
+                  >
+                    <p className="font-medium">{tutor.name}</p>
+                    <p className="text-sm text-muted-foreground">
+                      <span className="font-semibold text-foreground">{formatPrepaidCreditCount(tutor.hours)}</span>
+                      {" "}
+                      credit{formatPrepaidCreditCount(tutor.hours) === "1" ? "" : "s"}
+                    </p>
+                  </div>
+                ))}
+                {unassignedCreditHours > 0 ? (
+                  <div
+                    className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3"
+                    data-testid="portal-sat-remaining-credits-unassigned"
+                  >
+                    <p className="font-medium">Unassigned prepaid credits</p>
+                    <p className="text-sm text-muted-foreground">
+                      <span className="font-semibold text-foreground">{formatPrepaidCreditCount(unassignedCreditHours)}</span>
+                      {" "}
+                      credit{formatPrepaidCreditCount(unassignedCreditHours) === "1" ? "" : "s"}
+                    </p>
+                  </div>
+                ) : null}
+                <div
+                  className="flex items-center justify-between gap-3 rounded-xl bg-muted/50 px-4 py-3"
+                  data-testid="portal-sat-remaining-credits-total"
+                >
+                  <p className="font-semibold">Total remaining</p>
+                  <p className="text-sm">
+                    <span className="font-semibold">{formatPrepaidCreditCount(remainingHours)}</span>
+                    {" "}
+                    credit{formatPrepaidCreditCount(remainingHours) === "1" ? "" : "s"}
+                  </p>
+                </div>
+              </div>
+            </CollapsiblePurchaseSection>
+            <CollapsiblePurchaseSection
               testId="portal-sat-book-package"
               title={collegeConsulting ? "Purchase College Consulting hours" : "Book a package"}
             >
             <Card data-testid="portal-sat-purchase">
             <CardContent className="space-y-4">
-              <p className="text-sm text-muted-foreground" data-testid="portal-sat-package-credits">
-                Remaining credits:{" "}
-                <span className="font-semibold text-foreground">{formatPrepaidCreditCount(remainingHours)}</span>
-              </p>
               {loadingProducts ? <Skeleton className="h-40 rounded-xl" /> : null}
               {productError ? (
                 <p className="text-sm text-destructive">
@@ -1121,10 +1209,6 @@ export default function PortalSat() {
               title={collegeConsulting ? "Book a College Consulting session" : "Book a tutor"}
               openOnBookTutorJump
             >
-            <p className="mb-3 text-sm text-muted-foreground" data-testid="portal-sat-tutor-credits">
-              Remaining credits:{" "}
-              <span className="font-semibold text-foreground">{formatPrepaidCreditCount(remainingHours)}</span>
-            </p>
             <BookingCard
               collegeConsulting={collegeConsulting}
               consultingCatalog={samaTrial && collegeConsulting}
