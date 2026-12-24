@@ -83,7 +83,7 @@ import {
   withDisplayTimezone,
   type ListedSession,
 } from "@/lib/session-display";
-import { PORTAL_BEGIN_RESCHEDULE_EVENT } from "@/lib/portal-sat";
+import { PORTAL_BEGIN_RESCHEDULE_EVENT, scrollToPortalBooking } from "@/lib/portal-sat";
 import { bookingCreditWallState, prepaidHoursBadgeLabel, asCreditHours } from "@/lib/portal-sat-payment";
 
 const basePath = import.meta.env.BASE_URL.replace(/\/$/, "");
@@ -184,18 +184,8 @@ function BookingTutorOption({
                 ))}
               </div>
             )}
-            <p className="mt-2 text-xs text-muted-foreground">
-              {(tutor.serviceName === "College Consulting" || tutor.serviceName === "SAT") &&
-              typeof tutor.hourlyRateCents === "number"
-                ? `$${Math.round(tutor.hourlyRateCents / 100)}/hr · `
-                : ""}
-              {tutor.comingSoon
-                ? "Coming soon"
-                : tutor.providerStatus === "connected"
-                  ? "Calendar connected — times below"
-                  : tutor.bookable === false
-                    ? "Not bookable until Google Calendar is connected"
-                    : "Times are listed below"}
+            <p className="mt-2 text-xs text-muted-foreground" data-testid={`booking-tutor-status-${tutor.id}`}>
+              {clientTutorBookingStatus(tutor)}
             </p>
           </div>
         </div>
@@ -244,6 +234,17 @@ function asListedBookingSession(session: ListedSession, collegeConsulting = fals
     meetingUrl: session.meetingUrl ?? null,
     calendarEventUrl: session.calendarEventUrl ?? null,
   };
+}
+
+export function clientTutorBookingStatus(tutor: {
+  comingSoon?: boolean | null;
+  bookable?: boolean | null;
+  providerStatus?: string | null;
+}): string {
+  if (tutor.comingSoon) return "Coming soon";
+  if (tutor.bookable) return "Available to book";
+  if (tutor.providerStatus === "connected") return "No open times yet";
+  return "Calendar syncing";
 }
 
 export function uniquePortalBookingTutors<T extends {
@@ -302,6 +303,8 @@ export function BookingCard({
   collegeConsulting: collegeConsultingAccount = false,
   consultingCatalog = false,
   hideTitle = false,
+  hideBookedSessions = false,
+  variant = "full",
 }: {
   initialRemainingHours?: number | null;
   initialPurchasedHours?: number | null;
@@ -310,12 +313,14 @@ export function BookingCard({
   /** Load the College Consulting tutor list. Used by Sama's consulting trial page. */
   consultingCatalog?: boolean;
   hideTitle?: boolean;
+  hideBookedSessions?: boolean;
+  variant?: "full" | "sessions";
 } = {}) {
   const queryClient = useQueryClient();
   const { data: currentUser } = useGetCurrentUser();
   const displayTimezone = resolveClientDisplayTimezone(currentUser?.timezone);
   const [selectedTutorId, setSelectedTutorId] = useState("");
-  const [selectedDuration, setSelectedDuration] = useState<60 | 90 | 120>(60);
+  const [selectedDuration, setSelectedDuration] = useState<60 | 90 | 120 | null>(null);
   const [selectedSlot, setSelectedSlot] = useState("");
   const [selectedDateKey, setSelectedDateKey] = useState("");
   const [reschedulingSessionId, setReschedulingSessionId] = useState<string | null>(null);
@@ -405,7 +410,8 @@ export function BookingCard({
       : undefined);
   const durationMinutes = reschedulingSessionId
     ? Number(activeSession?.durationMinutes) || 60
-    : selectedDuration;
+    : selectedDuration ?? 60;
+  const durationChosen = Boolean(reschedulingSessionId) || selectedDuration !== null;
   const range = useMemo(
     () =>
       bookingAvailabilityRange({
@@ -423,7 +429,10 @@ export function BookingCard({
     },
     {
       query: {
-        enabled: Boolean(selectedTutorId) && selectedTutor?.comingSoon !== true,
+        enabled:
+          Boolean(selectedTutorId) &&
+          selectedTutor?.comingSoon !== true &&
+          durationChosen,
         staleTime: 30_000,
         queryKey: getGetBookingAvailabilityQueryKey({
           tutorProfileId: selectedTutorId,
@@ -526,12 +535,6 @@ export function BookingCard({
     if (purchased !== null) setPurchasedHours(purchased);
   }, [initialRemainingHours, initialPurchasedHours]);
 
-  useEffect(() => {
-    if (!selectedTutorId && tutors.length === 1) {
-      setSelectedTutorId(tutors[0]!.id);
-    }
-  }, [selectedTutorId, tutors]);
-
   const invalidateBookingData = () => {
     queryClient.invalidateQueries({ queryKey: getListBookingSessionsQueryKey() });
     queryClient.invalidateQueries({ queryKey: getGetBookingAvailabilityQueryKey() });
@@ -542,6 +545,7 @@ export function BookingCard({
 
   const chooseTutor = (tutorId: string) => {
     setSelectedTutorId(tutorId);
+    setSelectedDuration(null);
     setSelectedSlot("");
     setSelectedDateKey("");
     setMessage("");
@@ -598,6 +602,7 @@ export function BookingCard({
       );
       return;
     }
+    if (!selectedDuration) return;
     createBooking.mutate(
       {
         data: {
@@ -728,6 +733,117 @@ export function BookingCard({
     }
   }, [availableDateKeys, availableSlots, selectedDateKey, displayTimezone]);
 
+  const bookedSessionsBlock = (
+        <div className={variant === "sessions" ? "space-y-3" : "border-t pt-5"}>
+          {variant === "sessions" ? null : <h3 className="font-semibold">Your booked sessions</h3>}
+          {sessionsQuery.isLoading ? (
+            <p className="mt-3 text-sm text-muted-foreground">Loading sessions…</p>
+          ) : sessions.length === 0 ? (
+            <p className="mt-3 text-sm text-muted-foreground" data-testid="booking-empty-sessions">
+              {remainingHours !== null && remainingHours > 0
+                ? "No session is on the calendar yet. Use your remaining credit to book above. You can change the date and time here after a session is reserved."
+                : "No prepaid sessions reserved yet."}
+            </p>
+          ) : (
+            <div className="mt-3 space-y-3">
+              {bookedSessionList.visible
+                .map((session) => (
+                  <div key={session.id} className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between" data-testid={`portal-sat-upcoming-${session.id}`}>
+                    <div>
+                      <p className="font-medium">{session.title}</p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {formatSessionDateTime(withDisplayTimezone(session, displayTimezone))}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {session.bookingStatus === "rescheduled" ? "Rescheduled" : "Confirmed"}
+                        {session.tutorName ? ` · ${session.tutorName}` : ""}
+                      </p>
+                      {neelNikaMeetForViewer(currentUser?.id, session.tutorName) ||
+                      sophiaLamasMeetForTutor(session.tutorName) ? (
+                        <p
+                          className="mt-1 break-all text-xs text-muted-foreground"
+                          data-testid={`session-meet-url-${session.id}`}
+                        >
+                          {neelNikaMeetForViewer(currentUser?.id, session.tutorName) ??
+                            SOPHIA_LAMAS_MEET_URL}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                       <SessionJoinActions
+                         meetingUrl={
+                           neelNikaMeetForViewer(currentUser?.id, session.tutorName) ??
+                           sophiaLamasMeetForTutor(session.tutorName) ??
+                           session.meetingUrl
+                         }
+                         calendarEventUrl={session.calendarEventUrl}
+                         meetingLabel="Meet"
+                         calendarLabel="Calendar"
+                       />
+                      {canCancelOrRescheduleSession(session) ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="rounded-full"
+                            onClick={() => {
+                              if (variant === "sessions") {
+                                window.dispatchEvent(
+                                  new CustomEvent(PORTAL_BEGIN_RESCHEDULE_EVENT, {
+                                    detail: { sessionId: session.id },
+                                  }),
+                                );
+                                scrollToPortalBooking();
+                                return;
+                              }
+                              beginReschedule(session.id, session.tutorProfileId);
+                            }}
+                            disabled={busy}
+                            data-testid={
+                              variant === "sessions"
+                                ? `button-portal-sat-change-time-${session.id}`
+                                : `button-change-session-time-${session.id}`
+                            }
+                          >
+                            <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Change time
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="rounded-full text-destructive hover:text-destructive"
+                            onClick={() => cancel(session.id)}
+                            disabled={busy}
+                          >
+                            <XCircle className="mr-1.5 h-3.5 w-3.5" /> Cancel
+                          </Button>
+                        </>
+                      ) : (
+                        <p className="self-center text-xs text-muted-foreground">
+                          Past sessions cannot be cancelled or rescheduled.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              <SessionListDisclosure
+                canToggle={bookedSessionList.canToggle}
+                expanded={showAllBooked}
+                onToggle={() => setShowAllBooked((value) => !value)}
+              />
+            </div>
+          )}
+          {sessionsQuery.data?.some((session) => !isLiveListedSession(session)) && (
+            <p className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
+              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Cancellations at least 24 hours ahead restore the prepaid credit.
+            </p>
+          )}
+        </div>
+  );
+
+  if (variant === "sessions") {
+    return bookedSessionsBlock;
+  }
+
   return (
     <Card id="booking-schedule" className="border-primary/15 shadow-lg shadow-primary/5 scroll-mt-24">
       <CardHeader>
@@ -755,27 +871,6 @@ export function BookingCard({
           </div>
         ) : (
           <>
-            {tutors.length > 1 && (
-              <div className="flex flex-wrap gap-2" role="tablist" aria-label="Choose a tutor">
-                {tutors.map((tutor) => (
-                  <button
-                    key={`tab-${tutor.id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={selectedTutorId === tutor.id}
-                    onClick={() => chooseTutor(tutor.id)}
-                    className={`rounded-full border px-4 py-2 text-sm font-medium transition-colors ${
-                      selectedTutorId === tutor.id
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "hover:border-primary/40 hover:bg-muted/40"
-                    }`}
-                  >
-                    {portalTutorFirstName(tutor.name)}
-                  </button>
-                ))}
-              </div>
-            )}
-
             <div className="grid gap-3">
               {tutors.map((tutor) => (
                 <BookingTutorOption
@@ -794,16 +889,14 @@ export function BookingCard({
               >
                 <p className="font-semibold">Coming soon</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  {portalTutorFirstName(selectedTutor.name)} is on your roster
-                  {typeof selectedTutor.hourlyRateCents === "number"
-                    ? ` at $${Math.round(selectedTutor.hourlyRateCents / 100)}/hr`
-                    : ""}
-                  .
+                  {portalTutorFirstName(selectedTutor.name)} is on your roster.
                 </p>
               </div>
             ) : null}
 
-            {!selectedTutor?.comingSoon && !reschedulingSessionId && (
+            {selectedTutor && !selectedTutor.comingSoon && !reschedulingSessionId && (
+              <div className="space-y-2">
+                <p className="text-sm font-medium">How long would you like to book?</p>
               <div className="flex flex-wrap gap-2" role="group" aria-label="Session length">
                 {(
                   [
@@ -830,9 +923,10 @@ export function BookingCard({
                   </button>
                 ))}
               </div>
+              </div>
             )}
 
-            {selectedTutor && !selectedTutor.comingSoon && (
+            {selectedTutor && !selectedTutor.comingSoon && durationChosen && (
               <div className="rounded-2xl bg-muted/40 p-4">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
@@ -852,7 +946,7 @@ export function BookingCard({
                 ) : availabilityQuery.data?.providerStatus === "disconnected" && availableSlots.length === 0 ? (
                   <div className="mt-4 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                     <Link2 className="mt-0.5 h-4 w-4 shrink-0" />
-                    <span>This tutor needs to reconnect Google Calendar before times can be displayed.</span>
+                    <span>Calendar syncing. No open times yet.</span>
                   </div>
                 ) : availableSlots.length === 0 ? (
                    <p className="mt-4 text-sm text-muted-foreground">{portalTutorFirstName(selectedTutor.name)} has no open times in this window. Please check again soon.</p>
@@ -1009,95 +1103,7 @@ export function BookingCard({
 
         {message && <p className="rounded-xl bg-primary/5 p-3 text-sm text-foreground" role="status">{message}</p>}
 
-        <div className="border-t pt-5">
-          <h3 className="font-semibold">Your booked sessions</h3>
-          {sessionsQuery.isLoading ? (
-            <p className="mt-3 text-sm text-muted-foreground">Loading sessions…</p>
-          ) : sessions.length === 0 ? (
-            <p className="mt-3 text-sm text-muted-foreground" data-testid="booking-empty-sessions">
-              {remainingHours !== null && remainingHours > 0
-                ? "No session is on the calendar yet. Use your remaining credit to book above. You can change the date and time here after a session is reserved."
-                : "No prepaid sessions reserved yet."}
-            </p>
-          ) : (
-            <div className="mt-3 space-y-3">
-              {bookedSessionList.visible
-                .map((session) => (
-                  <div key={session.id} className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="font-medium">{session.title}</p>
-                      <p className="mt-1 text-sm text-muted-foreground">
-                        {formatSessionDateTime(withDisplayTimezone(session, displayTimezone))}
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {session.bookingStatus === "rescheduled" ? "Rescheduled" : "Confirmed"}
-                        {session.tutorName ? ` · ${session.tutorName}` : ""}
-                      </p>
-                      {neelNikaMeetForViewer(currentUser?.id, session.tutorName) ||
-                      sophiaLamasMeetForTutor(session.tutorName) ? (
-                        <p
-                          className="mt-1 break-all text-xs text-muted-foreground"
-                          data-testid={`session-meet-url-${session.id}`}
-                        >
-                          {neelNikaMeetForViewer(currentUser?.id, session.tutorName) ??
-                            SOPHIA_LAMAS_MEET_URL}
-                        </p>
-                      ) : null}
-                    </div>
-                    <div className="flex gap-2">
-                       <SessionJoinActions
-                         meetingUrl={
-                           neelNikaMeetForViewer(currentUser?.id, session.tutorName) ??
-                           sophiaLamasMeetForTutor(session.tutorName) ??
-                           session.meetingUrl
-                         }
-                         calendarEventUrl={session.calendarEventUrl}
-                         meetingLabel="Meet"
-                         calendarLabel="Calendar"
-                       />
-                      {canCancelOrRescheduleSession(session) ? (
-                        <>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="rounded-full"
-                            onClick={() => beginReschedule(session.id, session.tutorProfileId)}
-                            disabled={busy}
-                            data-testid={`button-change-session-time-${session.id}`}
-                          >
-                            <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Change time
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="rounded-full text-destructive hover:text-destructive"
-                            onClick={() => cancel(session.id)}
-                            disabled={busy}
-                          >
-                            <XCircle className="mr-1.5 h-3.5 w-3.5" /> Cancel
-                          </Button>
-                        </>
-                      ) : (
-                        <p className="self-center text-xs text-muted-foreground">
-                          Past sessions cannot be cancelled or rescheduled.
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              <SessionListDisclosure
-                canToggle={bookedSessionList.canToggle}
-                expanded={showAllBooked}
-                onToggle={() => setShowAllBooked((value) => !value)}
-              />
-            </div>
-          )}
-          {sessionsQuery.data?.some((session) => !isLiveListedSession(session)) && (
-            <p className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Cancellations at least 24 hours ahead restore the prepaid credit.
-            </p>
-          )}
-        </div>
+        {hideBookedSessions ? null : bookedSessionsBlock}
       </CardContent>
     </Card>
   );

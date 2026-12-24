@@ -803,3 +803,69 @@ test("a split SAT debit restores the tutor pool and the legacy pool", async () =
     }
   }
 });
+
+test("1, 1.5, and 2 hour bookings debit and restore the exact fractional credits", async () => {
+  for (const durationMinutes of [60, 90, 120] as const) {
+    const requiredHours = durationMinutes / 60;
+    const fixture = await createBookingFixture({ creditHours: requiredHours });
+    try {
+      const session = await fixture.db.db.transaction(async (tx) => {
+        await lockClientCreditsAndRequireHours(tx, fixture.studentId, requiredHours);
+        return insertConfirmedBookingWithDebit(tx, {
+          courseId: fixture.courseId,
+          clientUserId: fixture.studentId,
+          tutorUserId: fixture.tutorId,
+          start: fixture.start,
+          timezone: "America/New_York",
+          subject: "SAT",
+          title: `${requiredHours}-hour booking`,
+          durationMinutes,
+          tutorName: "Xavier Morales",
+        });
+      });
+      assert.equal(session.durationMinutes, durationMinutes);
+      assert.equal(await creditHoursFor(fixture.db, fixture.studentId), 0);
+      const [debit] = await fixture.db.db
+        .select()
+        .from(fixture.db.creditLedgerTable)
+        .where(eq(fixture.db.creditLedgerTable.fulfillmentKey, sessionDebitFulfillmentKey(session.id)));
+      assert.equal(Number(debit?.hours), requiredHours);
+
+      const cancelled = await fixture.db.db.transaction(async (tx) =>
+        cancelBookingWithCreditPolicy(tx, {
+          session,
+          reason: "Cancelled early",
+          actorUserId: fixture.studentId,
+          now: new Date(fixture.start.getTime() - 25 * 60 * 60 * 1000),
+        }),
+      );
+      assert.equal(cancelled.creditRestored, true);
+      assert.equal(await creditHoursFor(fixture.db, fixture.studentId), requiredHours);
+    } finally {
+      await cleanupBookingFixture(fixture);
+    }
+  }
+});
+
+test("1 remaining credit cannot book a 1.5 or 2 hour session", async () => {
+  const fixture = await createBookingFixture({ creditHours: 1 });
+  try {
+    await assert.rejects(
+      () =>
+        fixture.db.db.transaction(async (tx) => {
+          await lockClientCreditsAndRequireHours(tx, fixture.studentId, 1.5);
+        }),
+      (error: unknown) => error instanceof BookingServiceError,
+    );
+    await assert.rejects(
+      () =>
+        fixture.db.db.transaction(async (tx) => {
+          await lockClientCreditsAndRequireHours(tx, fixture.studentId, 2);
+        }),
+      (error: unknown) => error instanceof BookingServiceError,
+    );
+    assert.equal(await creditHoursFor(fixture.db, fixture.studentId), 1);
+  } finally {
+    await cleanupBookingFixture(fixture);
+  }
+});

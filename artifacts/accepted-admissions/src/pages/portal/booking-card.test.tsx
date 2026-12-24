@@ -80,7 +80,19 @@ vi.mock("@workspace/api-client-react", () => ({
   useRescheduleBookingSession: () => mocks.rescheduleBooking,
 }));
 
-import { BookingCard, resolveBookableTutorId, uniquePortalBookingTutors } from "./booking-card";
+import { BookingCard, clientTutorBookingStatus, resolveBookableTutorId, uniquePortalBookingTutors } from "./booking-card";
+
+function chooseTutorAndDuration(tutorName: string | RegExp = /Xavier\b/i, duration = "1 hour") {
+  fireEvent.click(screen.getByRole("button", { name: tutorName }));
+  fireEvent.click(screen.getByRole("button", { name: duration }));
+}
+
+test("tutor cards show client-facing booking status without hourly rates", () => {
+  expect(clientTutorBookingStatus({ bookable: true, providerStatus: "connected" })).toBe("Available to book");
+  expect(clientTutorBookingStatus({ bookable: true, providerStatus: "disconnected" })).toBe("Available to book");
+  expect(clientTutorBookingStatus({ bookable: false, providerStatus: "connected" })).toBe("No open times yet");
+  expect(clientTutorBookingStatus({ bookable: false, providerStatus: "disconnected" })).toBe("Calendar syncing");
+});
 
 test("booking tutor pills keep one Sophia and prefer the connected record", () => {
   expect(
@@ -194,9 +206,20 @@ afterAll(() => {
 });
 
 describe("client availability calendar", () => {
+  test("asks for a tutor and duration before showing times", () => {
+    render(<BookingCard />);
+    expect(screen.queryByRole("button", { name: "1 hour" })).toBeNull();
+    expect(screen.queryByText("Available times with Xavier")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Xavier\b/i }));
+    expect(screen.getByRole("button", { name: "1 hour" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "1.5 hours" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "2 hours" })).toBeTruthy();
+    expect(screen.queryByText("Available times with Xavier")).toBeNull();
+  });
+
   test("shows enabled bookable dates, filters times by date, and preserves reserve action", async () => {
     render(<BookingCard />);
-    fireEvent.click(screen.getByRole("button", { name: /Xavier\b/i }));
+    chooseTutorAndDuration();
 
     await waitFor(() => {
       expect(screen.getByText("Available times with Xavier")).toBeTruthy();
@@ -230,9 +253,9 @@ describe("client availability calendar", () => {
     };
 
     render(<BookingCard />);
-    fireEvent.click(screen.getByRole("button", { name: /Xavier\b/i }));
+    chooseTutorAndDuration();
 
-    expect(screen.getByText("This tutor needs to reconnect Google Calendar before times can be displayed.")).toBeTruthy();
+    expect(screen.getByText("Calendar syncing. No open times yet.")).toBeTruthy();
     expect(screen.queryByText("Dates with open times are available to select.")).toBeNull();
   });
 
@@ -244,12 +267,12 @@ describe("client availability calendar", () => {
     };
 
     render(<BookingCard />);
-    fireEvent.click(screen.getByRole("button", { name: /Xavier\b/i }));
+    chooseTutorAndDuration();
 
     await waitFor(() => {
       expect(screen.getByText("Available times with Xavier")).toBeTruthy();
     });
-    expect(screen.queryByText("This tutor needs to reconnect Google Calendar before times can be displayed.")).toBeNull();
+    expect(screen.queryByText("Calendar syncing. No open times yet.")).toBeNull();
     expect(screen.getByText(tutorTime(firstSlot))).toBeTruthy();
   });
   test("shows tutor biography and switches calendars between tutors", async () => {
@@ -283,9 +306,9 @@ describe("client availability calendar", () => {
     expect(screen.queryByText("Eunice coaches scholarship and admissions work.")).toBeNull();
     fireEvent.click(screen.getByTestId("booking-tutor-bio-tutor-eunice"));
     expect(screen.getByText("Eunice coaches scholarship and admissions work.")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Eunice" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Eunice" })).toBeNull();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Eunice" }));
+    chooseTutorAndDuration(/Eunice/);
     await waitFor(() => {
       expect(screen.getByText("Available times with Eunice")).toBeTruthy();
     });
@@ -351,15 +374,16 @@ describe("client availability calendar", () => {
     expect(screen.queryByText(/admitted to Brown and Yale/)).toBeNull();
     fireEvent.click(screen.getByTestId("booking-tutor-bio-tutor-victoria"));
     expect(screen.getByText(/admitted to Brown and Yale/)).toBeTruthy();
-    expect(screen.getByText(/Not bookable until Google Calendar is connected/)).toBeTruthy();
+    expect(screen.getByText("Calendar syncing")).toBeTruthy();
+    expect(screen.queryByText(/Not bookable until Google Calendar is connected/)).toBeNull();
     expect(screen.queryByTestId("booking-tutor-bio-tutor-blank")).toBeNull();
     const photo = screen.getByRole("button", { name: /^Victoria\b/i }).querySelector("img");
     expect(photo?.getAttribute("src")).toBe("/media/portal/victoria.jpg");
     expect(photo?.className).toContain("object-cover");
     expect(photo?.className).toContain("object-center");
     expect(photo?.className).toContain("max-w-28");
-    expect(screen.getByRole("tab", { name: "Victoria" })).toBeTruthy();
-    expect(screen.queryByRole("tab", { name: "Victoria Wijerathnayapa" })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Victoria\b/i })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Victoria" })).toBeNull();
     expect(screen.queryByText(/unlock after a verified Stripe payment/)).toBeNull();
     expect(screen.queryByText(/checked against their live Google Calendar/)).toBeNull();
     expect(screen.queryByText(/checked against that tutor/)).toBeNull();
@@ -434,7 +458,7 @@ describe("client availability calendar", () => {
 
     try {
       render(<BookingCard />);
-      fireEvent.click(screen.getByRole("tab", { name: "Xavier" }));
+      fireEvent.click(screen.getByRole("button", { name: /^Xavier\b/i }));
       fireEvent.click(screen.getByRole("button", { name: "1.5 hours" }));
       const slotLabel = new Intl.DateTimeFormat("en-US", {
         timeZone: "America/New_York",
@@ -467,7 +491,7 @@ describe("client availability calendar", () => {
       });
       expect(JSON.stringify(checkoutBodies[0])).not.toMatch(/amountCents|priceCents|unitAmount/);
       expect(assign).toHaveBeenCalledWith("https://checkout.stripe.test/cs_test");
-      expect(screen.getByRole("tab", { name: "Eunice" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: /^Eunice\b/i })).toBeTruthy();
     } finally {
       Object.defineProperty(window, "location", {
         configurable: true,
@@ -502,7 +526,7 @@ describe("client availability calendar", () => {
     ];
 
     render(<BookingCard />);
-    fireEvent.click(screen.getByRole("button", { name: /Xavier\b/i }));
+    chooseTutorAndDuration();
 
     await waitFor(() => {
       expect(screen.getByTestId("booking-credit-reserved")).toBeTruthy();
@@ -537,7 +561,7 @@ describe("client availability calendar", () => {
     ];
 
     render(<BookingCard initialRemainingHours={0} initialPurchasedHours={1} />);
-    fireEvent.click(screen.getByRole("button", { name: /Xavier\b/i }));
+    chooseTutorAndDuration();
 
     await waitFor(() => {
       expect(screen.getByTestId("booking-credit-reserved")).toBeTruthy();
@@ -568,7 +592,7 @@ describe("client availability calendar", () => {
     mocks.sessionsQuery.data = [];
 
     render(<BookingCard />);
-    fireEvent.click(screen.getByRole("button", { name: /Xavier\b/i }));
+    chooseTutorAndDuration();
 
     await waitFor(() => {
       expect(screen.getByTestId("booking-credit-available")).toBeTruthy();
@@ -588,7 +612,7 @@ describe("client availability calendar", () => {
     mocks.sessionsQuery.data = [];
 
     render(<BookingCard initialRemainingHours={1} initialPurchasedHours={1} />);
-    fireEvent.click(screen.getByRole("button", { name: /Xavier\b/i }));
+    chooseTutorAndDuration();
 
     await waitFor(() => {
       expect(screen.getByTestId("booking-credit-available")).toBeTruthy();
@@ -608,7 +632,7 @@ describe("client availability calendar", () => {
     mocks.sessionsQuery.data = [];
 
     render(<BookingCard />);
-    fireEvent.click(screen.getByRole("button", { name: /Xavier\b/i }));
+    chooseTutorAndDuration();
 
     await waitFor(() => {
       expect(screen.getByTestId("booking-credit-spent")).toBeTruthy();
@@ -645,7 +669,7 @@ describe("client availability calendar", () => {
     ];
 
     render(<BookingCard initialRemainingHours={0} initialPurchasedHours={1} />);
-    fireEvent.click(screen.getByRole("button", { name: /Xavier\b/i }));
+    chooseTutorAndDuration();
     fireEvent.click(screen.getByTestId("session-list-show-more"));
 
     await waitFor(() => {
@@ -806,9 +830,10 @@ describe("client availability calendar", () => {
     ];
 
     render(<BookingCard />);
-    expect(screen.getByRole("tab", { name: "Nika" })).toBeTruthy();
-    expect(screen.queryByRole("tab", { name: "Nika Raiffe" })).toBeNull();
-    expect(screen.getByText("$150/hr · Not bookable until Google Calendar is connected")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Nika\b/i })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Nika" })).toBeNull();
+    expect(screen.getByText("Calendar syncing")).toBeTruthy();
+    expect(screen.queryByText(/\$150\/hr/)).toBeNull();
     expect(screen.queryByText("Nika Raiffe")).toBeNull();
   });
 
@@ -990,17 +1015,18 @@ describe("client availability calendar", () => {
       },
     ];
     render(<BookingCard />);
-    fireEvent.click(screen.getByRole("tab", { name: "Victoria" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Victoria\b/i }));
     expect(screen.getByTestId("booking-tutor-coming-soon").textContent).toMatch(/Coming soon/);
     expect(screen.getByTestId("booking-tutor-coming-soon").textContent).toMatch(
-      /Victoria is on your roster at \$130\/hr\./,
+      /Victoria is on your roster/,
     );
+    expect(screen.getByTestId("booking-tutor-coming-soon").textContent).not.toMatch(/\$130\/hr/);
     expect(screen.getByTestId("booking-tutor-coming-soon").textContent).not.toMatch(
       /Google Calendar/,
     );
     expect(screen.queryByText("Available times with Victoria")).toBeNull();
     expect(screen.queryByRole("button", { name: "Reserve this session" })).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: "Xavier" }));
+    chooseTutorAndDuration(/^Xavier\b/i);
     await waitFor(() => {
       expect(screen.getByText("Available times with Xavier")).toBeTruthy();
     });

@@ -78,7 +78,29 @@ vi.mock("@workspace/api-client-react", () => ({
   useGetDashboard: () => mocks.dashboard,
   useCreatePaymentCheckout: () => ({ mutate: vi.fn(), isPending: false }),
   useListBookingTutors: () => ({ data: [], isLoading: false }),
-  useListBookingSessions: () => ({ data: [], isLoading: false }),
+  useListBookingSessions: () => ({
+    data: mocks.dashboard.data.upcomingSessions
+      .filter((session) => {
+        const subject = session.subject?.toLowerCase() ?? "";
+        if (mocks.dashboard.data.credits.selfServeCollegeConsulting) {
+          return subject === "college consulting";
+        }
+        return subject.startsWith("sat") || /sat/i.test(session.title);
+      })
+      .map((session) => ({
+      id: session.id,
+      title: session.title,
+      dateTime: session.dateTime,
+      timezone: session.timezone,
+      durationMinutes: session.durationMinutes,
+      bookingStatus: "bookingStatus" in session ? session.bookingStatus : "confirmed",
+      tutorName: session.tutor?.name ?? null,
+      tutorProfileId: null,
+      meetingUrl: null,
+      calendarEventUrl: null,
+    })),
+    isLoading: false,
+  }),
   useGetBookingAvailability: () => ({ data: null, isLoading: false }),
   useCreateBookingSession: () => ({ mutate: vi.fn(), isPending: false }),
   useCancelBookingSession: () => ({ mutate: vi.fn(), isPending: false }),
@@ -262,9 +284,10 @@ describe("portal SAT book/pay", () => {
     render(<PortalSat />);
 
     expect(screen.getByRole("heading", { name: "Book sessions" })).toBeTruthy();
-    expect(screen.getByText(/pay for that exact session and come back booked/i)).toBeTruthy();
+    expect(screen.queryByText(/pay for that exact session and come back booked/i)).toBeNull();
+    expect(screen.queryByText(/Purchase prepaid hours and book/i)).toBeNull();
     const pageText = screen.getByTestId("portal-sat-page").textContent ?? "";
-    expect(pageText.indexOf("Upcoming SAT sessions")).toBeLessThan(pageText.indexOf("Press to Book"));
+    expect(pageText.indexOf("Book Here")).toBeLessThan(pageText.indexOf("Upcoming sessions"));
     expect(pageText.indexOf("Book sessions")).toBeLessThan(pageText.indexOf("Book a package"));
     expect(pageText.indexOf("Book a package")).toBeLessThan(pageText.indexOf("Book a tutor"));
     expect(screen.queryByText("Purchase SAT hours")).toBeNull();
@@ -287,7 +310,7 @@ describe("portal SAT book/pay", () => {
     expect(screen.queryByText(/Hours stay with the tutor/i)).toBeNull();
     expect(screen.getByTestId("collapsible-booking-section")).toBeTruthy();
     expect(screen.getByTestId("portal-sat-purchase")).toBeTruthy();
-    expect(screen.getByTestId("portal-sat-purchase").textContent).toContain("Book a package");
+    expect(screen.getByTestId("portal-sat-book-package-toggle").textContent).toMatch(/Book a package/);
     expect(screen.queryByText("Purchase SAT hours")).toBeNull();
     expect(await screen.findByTestId("portal-sat-offer-prod-1")).toBeTruthy();
     expect(screen.getByTestId("portal-sat-offer-prod-1").textContent).toContain("Single SAT session");
@@ -295,7 +318,8 @@ describe("portal SAT book/pay", () => {
     expect(screen.getByTestId("portal-sat-offer-prod-1").textContent).toContain("1 credit");
     expect(screen.getByTestId("portal-sat-offer-prod-10").textContent).toContain("$1,300");
     expect(screen.getByTestId("portal-sat-offer-prod-10").textContent).toContain("10 credits");
-    expect(screen.getByTestId("portal-sat-rate-note").textContent).toMatch(/Standard 2027 rates apply/);
+    expect(screen.queryByTestId("portal-sat-rate-note")).toBeNull();
+    expect(screen.getByTestId("portal-sat-package-credits").textContent).toMatch(/Remaining credits:/);
     expect(screen.getByTestId("portal-sat-offer-prod-eunice-60").textContent).toContain("$150");
     expect(screen.getByTestId("portal-sat-offer-prod-xavier-60").textContent).toContain("Single Session");
     expect(screen.getByTestId("portal-sat-offer-prod-xavier-5").textContent).toContain("5-Hour Pack");
@@ -336,8 +360,8 @@ describe("portal SAT book/pay", () => {
     expect(screen.getByTestId("portal-sat-upcoming")).toBeTruthy();
     expect(screen.getByTestId("portal-sat-upcoming-sat-1").textContent).toContain("Michelle’s SAT Session with Xavier");
     expect(screen.getByTestId("button-portal-sat-change-time-sat-1")).toBeTruthy();
-    expect(screen.getByTestId("portal-sat-upcoming-sat-1").textContent).toMatch(/12:00–1:00 PM ET/);
-    expect(screen.getByTestId("portal-sat-upcoming-sat-tokyo").textContent).toMatch(/9:00–10:00 PM JST/);
+    expect(screen.getByTestId("portal-sat-upcoming-sat-1").textContent).toMatch(/4:00–5:00 PM UTC/);
+    expect(screen.getByTestId("portal-sat-upcoming-sat-tokyo").textContent).toMatch(/12:00–1:00 PM UTC/);
     expect(screen.queryByTestId("portal-sat-upcoming-sat-cancelled")).toBeNull();
     expect(screen.queryByText("Cancelled SAT Session")).toBeNull();
     expect(screen.queryByText("SAT capability test — Xavier")).toBeNull();
@@ -588,14 +612,15 @@ describe("portal SAT book/pay", () => {
       expect(screen.getByTestId(`${testId}-panel`).hasAttribute("hidden")).toBe(true);
     }
     expect(screen.getByTestId("portal-sat-tutor-xavier-toggle").textContent).toMatch(/Xavier/);
-    expect(screen.getByTestId("portal-sat-tutor-xavier-toggle").textContent).toMatch(/\$200\/hr/);
+    expect(screen.getByTestId("portal-sat-tutor-xavier-toggle").textContent).not.toMatch(/\$200\/hr/);
     expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle").textContent).toMatch(/Sophia/);
-    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle").textContent).toMatch(/\$180\/hr/);
-    expect(screen.getByTestId("portal-sat-tutor-eunice-toggle").textContent).toMatch(/\$150\/hr/);
+    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle").textContent).not.toMatch(/\$180\/hr/);
+    expect(screen.getByTestId("portal-sat-tutor-eunice-toggle").textContent).not.toMatch(/\$150\/hr/);
 
     fireEvent.click(screen.getByTestId("portal-sat-tutor-xavier-toggle"));
     expect(screen.getByTestId("portal-sat-tutor-xavier-toggle").getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByTestId("portal-sat-tutor-xavier-panel").hasAttribute("hidden")).toBe(false);
+    expect(screen.getByTestId("portal-sat-tutor-xavier-panel").textContent).toMatch(/\$200\/hr/);
     expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle").getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByTestId("portal-sat-hybrid-packages-toggle").getAttribute("aria-expanded")).toBe("false");
 
@@ -755,8 +780,7 @@ describe("portal SAT book/pay", () => {
     );
     render(<PortalSat />);
     expect(screen.getByRole("heading", { name: "College Consulting" })).toBeTruthy();
-    expect(screen.getByText("Upcoming College Consulting sessions")).toBeTruthy();
-    expect(screen.getByText("No upcoming College Consulting sessions are on this account yet.")).toBeTruthy();
+    expect(screen.getByText("Upcoming sessions")).toBeTruthy();
     expect(screen.queryByText(/Xavier is \$200\/hour/)).toBeNull();
     expect(screen.queryByText(/Eunice are \$130\/hour/)).toBeNull();
     expect(screen.queryByText(/Hours do not transfer/i)).toBeNull();
