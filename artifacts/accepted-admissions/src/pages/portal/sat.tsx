@@ -32,10 +32,7 @@ import {
   showsSelfServeSatCommerce,
   SOPHIA_SLEIMAN_SAT_USER_ID,
 } from "@/lib/portal-sat";
-import {
-  bookingSectionStartsCollapsed,
-  CollapsibleBookingSection,
-} from "@/components/collapsible-booking-section";
+import { CollapsibleBookingSection } from "@/components/collapsible-booking-section";
 import {
   type PaymentCreditBanner,
   paymentCreditBannerCopy,
@@ -538,8 +535,6 @@ export default function PortalSat() {
   const sophiaSat =
     currentUser?.id === SOPHIA_SLEIMAN_SAT_USER_ID ||
     dashboard.data?.user?.id === SOPHIA_SLEIMAN_SAT_USER_ID;
-  const portalUserId = dashboard.data?.user?.id ?? currentUser?.id;
-  const bookingCollapsed = bookingSectionStartsCollapsed(portalUserId);
   const bookingSectionTitle = collegeConsulting
     ? "Pay and book a College Consulting session"
     : "Pay and book a session with a tutor";
@@ -828,10 +823,11 @@ export default function PortalSat() {
             <EssayEditingOffer products={products.filter((product) => isEssayProductSlug(product.slug))} />
           ) : null}
           {collegeConsulting ? <EssayRequestsPanel mode="client" /> : null}
-          <Card data-testid="portal-sat-purchase">
+          <CollapsibleBookingSection collapsed title={bookingSectionTitle}>
+            <Card data-testid="portal-sat-purchase">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <WalletCards className="h-5 w-5 text-primary" /> {collegeConsulting ? "Purchase College Consulting hours" : "Purchase SAT hours"}
+                <WalletCards className="h-5 w-5 text-primary" /> {collegeConsulting ? "Purchase College Consulting hours" : "Book sessions"}
               </CardTitle>
               <CardDescription>
                 {collegeConsulting
@@ -1195,7 +1191,6 @@ export default function PortalSat() {
               ) : null}
             </CardContent>
           </Card>
-          <CollapsibleBookingSection collapsed={bookingCollapsed} title={bookingSectionTitle}>
             <BookingCard
               collegeConsulting={collegeConsulting}
               consultingCatalog={samaTrial && collegeConsulting}

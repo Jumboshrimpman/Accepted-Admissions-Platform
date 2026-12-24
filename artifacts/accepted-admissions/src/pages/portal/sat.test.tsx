@@ -264,8 +264,9 @@ describe("portal SAT book/pay", () => {
     expect(screen.getByRole("heading", { name: "SAT book and pay" })).toBeTruthy();
     expect(screen.getByText(/pay for that exact session and come back booked/i)).toBeTruthy();
     const pageText = screen.getByTestId("portal-sat-page").textContent ?? "";
-    expect(pageText.indexOf("Upcoming SAT sessions")).toBeLessThan(pageText.indexOf("Purchase SAT hours"));
-    expect(pageText.indexOf("Purchase SAT hours")).toBeLessThan(pageText.indexOf("Book a prepaid SAT session"));
+    expect(pageText.indexOf("Upcoming SAT sessions")).toBeLessThan(pageText.indexOf("Press to Book"));
+    expect(pageText.indexOf("Book sessions")).toBeLessThan(pageText.indexOf("Book a prepaid SAT session"));
+    expect(screen.queryByText("Purchase SAT hours")).toBeNull();
     expect(screen.queryByText("Essay editing with Nika")).toBeNull();
     expect(screen.queryByTestId("portal-essay-editing")).toBeNull();
     expect(screen.queryByText("College Consulting")).toBeNull();
@@ -283,7 +284,10 @@ describe("portal SAT book/pay", () => {
     expect(screen.getByRole("heading", { name: "SAT book and pay" })).toBeTruthy();
     expect(screen.queryByText(/hourly rate/i)).toBeNull();
     expect(screen.queryByText(/Hours stay with the tutor/i)).toBeNull();
+    expect(screen.getByTestId("collapsible-booking-section")).toBeTruthy();
     expect(screen.getByTestId("portal-sat-purchase")).toBeTruthy();
+    expect(screen.getByTestId("portal-sat-purchase").textContent).toContain("Book sessions");
+    expect(screen.queryByText("Purchase SAT hours")).toBeNull();
     expect(await screen.findByTestId("portal-sat-offer-prod-1")).toBeTruthy();
     expect(screen.getByTestId("portal-sat-offer-prod-1").textContent).toContain("Single SAT session");
     expect(screen.getByTestId("portal-sat-offer-prod-1").textContent).toContain("$130");
@@ -535,39 +539,31 @@ describe("portal SAT book/pay", () => {
     expect(screen.queryByRole("heading", { name: "SAT book and pay" })).toBeNull();
   });
 
-  test("keeps Michelle and Sophia's booking section collapsed until Press to Book", () => {
-    mocks.currentUser.data = { role: "student", id: MICHELLE_MAKAREM_USER_ID };
-    mocks.dashboard.data.user = {
-      role: "student",
-      id: MICHELLE_MAKAREM_USER_ID,
-      displayName: "Michelle Makarem",
-    };
-    const michelle = render(<PortalSat />);
-    const michelleDetails = screen.getByTestId("collapsible-booking-section") as HTMLDetailsElement;
-    expect(michelleDetails.open).toBe(false);
-    expect(screen.getByTestId("collapsible-booking-toggle").textContent).toBe("Press to Book");
-    expect(screen.getByTestId("portal-sat-upcoming-sat-1")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("collapsible-booking-summary"));
-    michelleDetails.open = true;
-    fireEvent(michelleDetails, new Event("toggle"));
-    expect(michelleDetails.open).toBe(true);
-    expect(screen.getByText("Book a prepaid SAT session")).toBeTruthy();
-    michelle.unmount();
-
-    mocks.currentUser.data = { role: "student", id: SOPHIA_SLEIMAN_SAT_USER_ID };
-    mocks.dashboard.data.user = {
-      role: "student",
-      id: SOPHIA_SLEIMAN_SAT_USER_ID,
-      displayName: "Sophia Sleiman",
-    };
+  test("keeps Press to Book collapsed and hides Book sessions until it is opened", async () => {
     render(<PortalSat />);
-    const sophiaDetails = screen.getByTestId("collapsible-booking-section") as HTMLDetailsElement;
-    expect(sophiaDetails.open).toBe(false);
+    const details = screen.getByTestId("collapsible-booking-section") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
     expect(screen.getByTestId("collapsible-booking-toggle").textContent).toBe("Press to Book");
+    expect(screen.getByTestId("portal-sat-upcoming")).toBeTruthy();
+    expect(details.contains(screen.getByTestId("portal-sat-purchase"))).toBe(true);
+    expect(screen.queryByText("Purchase SAT hours")).toBeNull();
+    fireEvent.click(screen.getByTestId("collapsible-booking-summary"));
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    expect(details.open).toBe(true);
+    expect(screen.getByTestId("portal-sat-purchase").textContent).toContain("Book sessions");
+    expect(screen.getByText("Book a prepaid SAT session")).toBeTruthy();
+    expect(await screen.findByTestId("portal-sat-hybrid-packages-toggle")).toBeTruthy();
+    expect(screen.getByTestId("portal-sat-hybrid-packages-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("portal-sat-custom-package-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("portal-sat-tutor-xavier-toggle").getAttribute("aria-expanded")).toBe("false");
   });
 
   test("starts every purchase section collapsed and expands them independently", async () => {
     render(<PortalSat />);
+    const details = screen.getByTestId("collapsible-booking-section") as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
     expect(await screen.findByTestId("portal-sat-hybrid-packages-toggle")).toBeTruthy();
     const sections = [
       "portal-sat-hybrid-packages",
@@ -619,11 +615,13 @@ describe("portal SAT book/pay", () => {
     expect(screen.getByTestId("collapsible-booking-toggle").textContent).toBe("Hide");
   });
 
-  test("keeps other students' booking section open on /portal/sat", () => {
+  test("keeps every student's Press to Book section collapsed on /portal/sat", () => {
     render(<PortalSat />);
-    expect(screen.queryByTestId("collapsible-booking-section")).toBeNull();
-    expect(screen.queryByText("Press to Book")).toBeNull();
-    expect(screen.getByText("Book a prepaid SAT session")).toBeTruthy();
+    const details = screen.getByTestId("collapsible-booking-section") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(screen.getByTestId("collapsible-booking-toggle").textContent).toBe("Press to Book");
+    expect(details.contains(screen.getByTestId("portal-sat-purchase"))).toBe(true);
+    expect(screen.queryByText("Purchase SAT hours")).toBeNull();
   });
 
   test("checkout return does not claim credits are ready while the ledger is still 0", async () => {
