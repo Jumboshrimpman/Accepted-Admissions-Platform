@@ -80,7 +80,17 @@ vi.mock("@workspace/api-client-react", () => ({
   useRescheduleBookingSession: () => mocks.rescheduleBooking,
 }));
 
-import { BookingCard, resolveBookableTutorId } from "./booking-card";
+import { BookingCard, resolveBookableTutorId, uniquePortalBookingTutors } from "./booking-card";
+
+test("booking tutor pills keep one Sophia and prefer the connected record", () => {
+  expect(
+    uniquePortalBookingTutors([
+      { id: "sophia-disconnected", name: "Sophia", providerStatus: "disconnected" },
+      { id: "sophia-connected", name: "Sophia", providerStatus: "connected" },
+      { id: "xavier", name: "Xavier", providerStatus: "disconnected" },
+    ]).map((tutor) => tutor.id),
+  ).toEqual(["sophia-connected", "xavier"]);
+});
 
 test("a session card user id still resolves to that tutor's profile", () => {
   expect(

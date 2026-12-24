@@ -397,6 +397,7 @@ import {
   isSatBundleHours,
   satBundleHourlyCents,
 } from "../lib/sat-tutor-pricing";
+import { dedupeBookingTutorsByName } from "../lib/booking-tutor-dedupe";
 import {
   SAT_PACKAGE_PRODUCTS,
   satStoredCatalogAlignment,
@@ -8708,7 +8709,7 @@ router.get("/booking/tutors", async (req: AuthedRequest, res): Promise<void> => 
     res.json(await consultingTutorList(req.appUser!.id));
     return;
   }
-  const tutors = await db
+  const tutors = dedupeBookingTutorsByName(await db
     .select({
       id: tutorProfilesTable.id,
       name: tutorProfilesTable.name,
@@ -8719,6 +8720,7 @@ router.get("/booking/tutors", async (req: AuthedRequest, res): Promise<void> => 
       subjects: tutorProfilesTable.subjects,
       calendarStatus: tutorProfilesTable.calendarStatus,
       email: tutorProfilesTable.email,
+      userId: tutorProfilesTable.userId,
     })
     .from(tutorProfilesTable)
     .where(
@@ -8735,7 +8737,7 @@ router.get("/booking/tutors", async (req: AuthedRequest, res): Promise<void> => 
         ),
       ),
     )
-    .orderBy(asc(tutorProfilesTable.name));
+    .orderBy(asc(tutorProfilesTable.name)));
   const [catalog, entries, rules] = await Promise.all([
     satCreditCatalog(),
     db
@@ -8768,7 +8770,7 @@ router.get("/booking/tutors", async (req: AuthedRequest, res): Promise<void> => 
     .map((product) => product.id);
   res.json(
     tutors.map((tutor) => {
-      const { email, ...publicTutor } = tutor;
+      const { email, userId: _userId, ...publicTutor } = tutor;
       const tutorKey = satTutorKeyForName(tutor.name);
       const tutorProductIds = tutorKey
         ? catalog.filter((product) => satTutorKeyForSlug(product.slug) === tutorKey).map((product) => product.id)

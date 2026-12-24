@@ -20,6 +20,7 @@ import { satTutorSpecialtyTags } from "@/lib/sat-tutor-tags";
 import {
   PORTAL_BEGIN_RESCHEDULE_EVENT,
   PORTAL_BOOKING_SECTION_ID,
+  PORTAL_OPEN_BOOK_TUTOR_EVENT,
   PORTAL_SAT_PURCHASE_HREF,
   PORTAL_SAT_TUTOR_DENIED_BODY,
   PORTAL_SAT_TUTOR_DENIED_TITLE,
@@ -190,6 +191,7 @@ function CollapsiblePurchaseSection({
   subtitle,
   tutorKey,
   hourlyRateCents,
+  openOnBookTutorJump = false,
   children,
 }: {
   testId: string;
@@ -197,9 +199,16 @@ function CollapsiblePurchaseSection({
   subtitle?: string;
   tutorKey?: string | null;
   hourlyRateCents?: number | null;
+  openOnBookTutorJump?: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!openOnBookTutorJump) return;
+    const openSection = () => setOpen(true);
+    window.addEventListener(PORTAL_OPEN_BOOK_TUTOR_EVENT, openSection);
+    return () => window.removeEventListener(PORTAL_OPEN_BOOK_TUTOR_EVENT, openSection);
+  }, [openOnBookTutorJump]);
   return (
     <section className="rounded-2xl border bg-card" data-testid={testId}>
       <button
@@ -824,10 +833,20 @@ export default function PortalSat() {
           ) : null}
           {collegeConsulting ? <EssayRequestsPanel mode="client" /> : null}
           <CollapsibleBookingSection collapsed title={bookingSectionTitle}>
+            <div className="space-y-3">
+            <CollapsiblePurchaseSection
+              testId="portal-sat-book-package"
+              title={collegeConsulting ? "Purchase College Consulting hours" : "Book a package"}
+              subtitle={
+                collegeConsulting
+                  ? "Prepaid College Consulting hours."
+                  : "Hybrid packages, custom packages, and tutor hour packs."
+              }
+            >
             <Card data-testid="portal-sat-purchase">
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <WalletCards className="h-5 w-5 text-primary" /> {collegeConsulting ? "Purchase College Consulting hours" : "Book sessions"}
+                <WalletCards className="h-5 w-5 text-primary" /> {collegeConsulting ? "Purchase College Consulting hours" : "Book a package"}
               </CardTitle>
               <CardDescription>
                 {collegeConsulting
@@ -1191,13 +1210,23 @@ export default function PortalSat() {
               ) : null}
             </CardContent>
           </Card>
+            </CollapsiblePurchaseSection>
+            <CollapsiblePurchaseSection
+              testId="portal-sat-book-tutor"
+              title={collegeConsulting ? "Book a College Consulting session" : "Book a tutor"}
+              subtitle="Choose a tutor, then pick an open time."
+              openOnBookTutorJump
+            >
             <BookingCard
               collegeConsulting={collegeConsulting}
               consultingCatalog={samaTrial && collegeConsulting}
+              hideTitle
               initialRemainingHours={remainingHours}
               initialPurchasedHours={purchasedHours}
               fallbackSessions={upcomingSat}
             />
+            </CollapsiblePurchaseSection>
+            </div>
           </CollapsibleBookingSection>
     </div>
   );

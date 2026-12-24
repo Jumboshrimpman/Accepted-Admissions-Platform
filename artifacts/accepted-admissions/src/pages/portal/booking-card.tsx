@@ -246,6 +246,30 @@ function asListedBookingSession(session: ListedSession, collegeConsulting = fals
   };
 }
 
+export function uniquePortalBookingTutors<T extends {
+  id: string;
+  name: string;
+  providerStatus?: string | null;
+  calendarStatus?: string | null;
+}>(tutors: T[]): T[] {
+  const winners = new Map<string, T>();
+  for (const tutor of tutors) {
+    const key = tutor.name.trim().toLowerCase();
+    const current = winners.get(key);
+    if (!current) {
+      winners.set(key, tutor);
+      continue;
+    }
+    const currentConnected =
+      current.providerStatus === "connected" || current.calendarStatus === "connected";
+    const candidateConnected =
+      tutor.providerStatus === "connected" || tutor.calendarStatus === "connected";
+    if (candidateConnected && !currentConnected) winners.set(key, tutor);
+  }
+  const winnerIds = new Set([...winners.values()].map((tutor) => tutor.id));
+  return tutors.filter((tutor) => winnerIds.has(tutor.id));
+}
+
 export function resolveBookableTutorId(
   session: { tutorProfileId?: string | null; tutorName?: string | null },
   tutors: { id: string; name: string }[],
@@ -277,6 +301,7 @@ export function BookingCard({
   fallbackSessions,
   collegeConsulting: collegeConsultingAccount = false,
   consultingCatalog = false,
+  hideTitle = false,
 }: {
   initialRemainingHours?: number | null;
   initialPurchasedHours?: number | null;
@@ -284,6 +309,7 @@ export function BookingCard({
   collegeConsulting?: boolean;
   /** Load the College Consulting tutor list. Used by Sama's consulting trial page. */
   consultingCatalog?: boolean;
+  hideTitle?: boolean;
 } = {}) {
   const queryClient = useQueryClient();
   const { data: currentUser } = useGetCurrentUser();
@@ -335,7 +361,9 @@ export function BookingCard({
       cancelled = true;
     };
   }, [consultingCatalog]);
-  const tutors = consultingCatalog ? (consultingTutors ?? []) : (tutorsQuery.data ?? []);
+  const tutors = uniquePortalBookingTutors(
+    consultingCatalog ? (consultingTutors ?? []) : (tutorsQuery.data ?? []),
+  );
   const tutorsLoading = consultingCatalog
     ? consultingTutors === null && !consultingTutorsFailed
     : tutorsQuery.isLoading;
@@ -705,10 +733,12 @@ export function BookingCard({
       <CardHeader>
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <CardTitle className="flex items-center gap-2 text-xl">
-              <CalendarClock className="h-5 w-5 text-primary" />
-              {collegeConsulting ? "Book a College Consulting session" : "Book a prepaid SAT session"}
-            </CardTitle>
+            {hideTitle ? null : (
+              <CardTitle className="flex items-center gap-2 text-xl">
+                <CalendarClock className="h-5 w-5 text-primary" />
+                {collegeConsulting ? "Book a College Consulting session" : "Book a prepaid SAT session"}
+              </CardTitle>
+            )}
           </div>
           <Badge variant="secondary" className="w-fit rounded-full px-3 py-1">
             {prepaidHoursBadgeLabel(selectedTutorHours, purchasedHours, upcomingReserved.length > 0)}

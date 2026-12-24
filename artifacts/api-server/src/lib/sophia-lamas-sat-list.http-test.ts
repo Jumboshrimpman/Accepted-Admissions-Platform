@@ -110,6 +110,7 @@ test("GET /api/booking/tutors marks disconnected Sophia Lamas bookable for Miche
   const createdLedgerIds: string[] = [];
   let reusedMichelleId: string | undefined;
   let sophiaSnapshot: typeof tutorProfilesTable.$inferSelect | undefined;
+  let otherSophiaSnapshots: Array<typeof tutorProfilesTable.$inferSelect> = [];
   let nikaSnapshot: typeof tutorProfilesTable.$inferSelect | undefined;
   let sophiaRuleSnapshot: typeof availabilityRulesTable.$inferSelect | undefined;
   let nikaRuleSnapshot: typeof availabilityRulesTable.$inferSelect | undefined;
@@ -148,11 +149,14 @@ test("GET /api/booking/tutors marks disconnected Sophia Lamas bookable for Miche
     }
     assert.ok(michelle);
 
-    const [existingSophia] = await db
+    const existingSophias = await db
       .select()
       .from(tutorProfilesTable)
-      .where(eq(tutorProfilesTable.name, SOPHIA_LAMAS_TUTOR_NAME))
-      .limit(1);
+      .where(eq(tutorProfilesTable.name, SOPHIA_LAMAS_TUTOR_NAME));
+    const existingSophia =
+      existingSophias.find((profile) => profile.email === SOPHIA_LAMAS_TUTOR_EMAIL) ??
+      existingSophias.find((profile) => profile.bookingEligible) ??
+      existingSophias[0];
     let sophia = existingSophia;
     if (sophia) {
       sophiaSnapshot = sophia;
@@ -209,6 +213,19 @@ test("GET /api/booking/tutors marks disconnected Sophia Lamas bookable for Miche
         updatedAt: new Date(),
       })
       .where(inArray(tutorProfilesTable.id, [sophia.id, nika.id]));
+    const otherSophias = existingSophias.filter((profile) => profile.id !== sophia.id);
+    otherSophiaSnapshots = otherSophias;
+    if (otherSophias.length) {
+      await db
+        .update(tutorProfilesTable)
+        .set({ bookingEligible: false, updatedAt: new Date() })
+        .where(
+          inArray(
+            tutorProfilesTable.id,
+            otherSophias.map((profile) => profile.id),
+          ),
+        );
+    }
 
     const [sophiaRule] = await db
       .select()
@@ -307,6 +324,8 @@ test("GET /api/booking/tutors marks disconnected Sophia Lamas bookable for Miche
       "SAT tutor list must not include portal emails",
     );
 
+    const sophiaRows = listed.body.filter((tutor) => tutor.name === "Sophia");
+    assert.equal(sophiaRows.length, 1, "Michelle's SAT tutor list must not repeat Sophia");
     const sophiaRow = listed.body.find((tutor) => tutor.id === sophia.id);
     const nikaRow = listed.body.find((tutor) => tutor.id === nika.id);
     assert.ok(sophiaRow, "Sophia Lamas should appear on Michelle's SAT tutor list");
@@ -383,6 +402,15 @@ test("GET /api/booking/tutors marks disconnected Sophia Lamas bookable for Miche
         })
         .where(eq(tutorProfilesTable.id, sophiaSnapshot.id));
     }
+    for (const snapshot of otherSophiaSnapshots) {
+      await db
+        .update(tutorProfilesTable)
+        .set({
+          bookingEligible: snapshot.bookingEligible,
+          updatedAt: snapshot.updatedAt,
+        })
+        .where(eq(tutorProfilesTable.id, snapshot.id));
+    }
     if (nikaSnapshot) {
       await db
         .update(tutorProfilesTable)
@@ -397,6 +425,128 @@ test("GET /api/booking/tutors marks disconnected Sophia Lamas bookable for Miche
     if (createdProfileIds.length) {
       await db.delete(availabilityRulesTable).where(inArray(availabilityRulesTable.tutorProfileId, createdProfileIds));
       await db.delete(tutorProfilesTable).where(inArray(tutorProfilesTable.id, createdProfileIds));
+    }
+    for (const userId of createdUserIds) {
+      if (reusedMichelleId && userId === reusedMichelleId) continue;
+      await db.delete(loginActivityTable).where(eq(loginActivityTable.userId, userId));
+      await db.delete(courseMembershipsTable).where(eq(courseMembershipsTable.userId, userId));
+      await db.delete(usersTable).where(eq(usersTable.id, userId));
+    }
+  }
+});
+
+test("GET /api/booking/tutors returns one Sophia Lamas and prefers the connected canonical record", async (t) => {
+  if (!process.env.DATABASE_URL) {
+    t.skip("DATABASE_URL is required for Sophia Lamas duplicate tutor-list coverage");
+    return;
+  }
+
+  const suffix = randomUUID().slice(0, 8);
+  const previousStudentIds = process.env.ACCEPTED_STUDENT_CLERK_USER_IDS;
+  const createdUserIds: string[] = [];
+  const createdProfileIds: string[] = [];
+  let reusedMichelleId: string | undefined;
+  let server: Awaited<ReturnType<typeof startServer>> | undefined;
+  const existingSophias = await db
+    .select()
+    .from(tutorProfilesTable)
+    .where(eq(tutorProfilesTable.name, SOPHIA_LAMAS_TUTOR_NAME));
+
+  try {
+    const existingMichelle = await db
+      .select()
+      .from(usersTable)
+      .where(
+        or(
+          eq(usersTable.email, MICHELLE_MAKAREM_EMAIL),
+          eq(usersTable.clerkUserId, MICHELLE_MAKAREM_CLERK_USER_ID),
+        ),
+      );
+    let michelle =
+      existingMichelle.find(
+        (user) =>
+          user.clerkUserId === MICHELLE_MAKAREM_CLERK_USER_ID &&
+          user.email === MICHELLE_MAKAREM_EMAIL,
+      ) ?? existingMichelle[0];
+    if (michelle) {
+      reusedMichelleId = michelle.id;
+    } else {
+      const [created] = await db
+        .insert(usersTable)
+        .values({
+          clerkUserId: MICHELLE_MAKAREM_CLERK_USER_ID,
+          email: MICHELLE_MAKAREM_EMAIL,
+          displayName: "Michelle Makarem",
+          role: "student",
+        })
+        .returning();
+      michelle = created;
+      createdUserIds.push(michelle!.id);
+    }
+    assert.ok(michelle);
+
+    if (existingSophias.length) {
+      await db
+        .update(tutorProfilesTable)
+        .set({ bookingEligible: false, updatedAt: new Date() })
+        .where(
+          inArray(
+            tutorProfilesTable.id,
+            existingSophias.map((profile) => profile.id),
+          ),
+        );
+    }
+
+    const [disconnected] = await db
+      .insert(tutorProfilesTable)
+      .values({
+        email: `sophia-lamas-dup-disconnected-${suffix}@example.invalid`,
+        name: SOPHIA_LAMAS_TUTOR_NAME,
+        title: "SAT English Tutor",
+        subjects: ["SAT"],
+        active: true,
+        bookingEligible: true,
+        calendarStatus: "disconnected",
+      })
+      .returning();
+    const [connected] = await db
+      .insert(tutorProfilesTable)
+      .values({
+        email: `sophia-lamas-dup-connected-${suffix}@example.invalid`,
+        name: SOPHIA_LAMAS_TUTOR_NAME,
+        title: "SAT English Tutor",
+        subjects: ["SAT"],
+        active: true,
+        bookingEligible: true,
+        calendarStatus: "connected",
+      })
+      .returning();
+    createdProfileIds.push(disconnected!.id, connected!.id);
+
+    process.env.ACCEPTED_STUDENT_CLERK_USER_IDS = michelle.clerkUserId;
+    server = await startServer(michelle);
+    const listed = await getTutors(server.baseUrl);
+    assert.equal(listed.status, 200, JSON.stringify(listed.body));
+    const sophiaRows = listed.body.filter((tutor) => tutor.name === "Sophia");
+    assert.equal(sophiaRows.length, 1, "duplicate Sophia Lamas rows must collapse to one tutor");
+    assert.equal(sophiaRows[0]?.id, connected!.id);
+    assert.equal(sophiaRows[0]?.providerStatus, "connected");
+  } finally {
+    await server?.close();
+    if (previousStudentIds === undefined) delete process.env.ACCEPTED_STUDENT_CLERK_USER_IDS;
+    else process.env.ACCEPTED_STUDENT_CLERK_USER_IDS = previousStudentIds;
+    if (createdProfileIds.length) {
+      await db.delete(availabilityRulesTable).where(inArray(availabilityRulesTable.tutorProfileId, createdProfileIds));
+      await db.delete(tutorProfilesTable).where(inArray(tutorProfilesTable.id, createdProfileIds));
+    }
+    for (const snapshot of existingSophias) {
+      await db
+        .update(tutorProfilesTable)
+        .set({
+          bookingEligible: snapshot.bookingEligible,
+          updatedAt: snapshot.updatedAt,
+        })
+        .where(eq(tutorProfilesTable.id, snapshot.id));
     }
     for (const userId of createdUserIds) {
       if (reusedMichelleId && userId === reusedMichelleId) continue;
