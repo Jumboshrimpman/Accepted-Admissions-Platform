@@ -8,15 +8,14 @@
  * tutor and book only that tutor. Xavier's $200 hours never come from the
  * legacy $130 pool.
  *
- * Nika's SAT rows are $130/hour. The shared SAT catalog shows every standard
+ * Nika's SAT rows are $150/hour. The shared SAT catalog shows every standard
  * tutor to every self-serve client, so Nika is limited to Sophia Sleiman,
  * Michelle Makarem, and Sama's test student. Nika-tagged hours do not book
  * another tutor. Sophia Sleiman's legacy $130 pool can also book Nika, one
  * ledger hour per session hour. Neel's College Consulting prices are a separate catalog.
  *
- * Michelle Makarem's Nika rate is computed per request at $150. Xavier is $200
- * for every student, including Michelle and Sophia Sleiman. Eunice stays at the
- * standard $130. Sophia Lamas's SAT English rows are $180/hour and are offered
+ * Xavier is $200 for every student, including Michelle and Sophia Sleiman.
+ * Eunice is $150. Sophia Lamas's SAT English rows are $180/hour and are offered
  * to Michelle only. Sophia Lamas never accepts the legacy $130 pool.
  */
 
@@ -39,9 +38,10 @@ export type SatTutorKey = (typeof SAT_TUTOR_KEYS)[number];
 
 /** Public specialty tags shown on SAT pricing cards and tutor listings. */
 export const SAT_TUTOR_SPECIALTY_TAGS: Partial<Record<SatTutorKey, readonly string[]>> = {
-  xavier: ["SAT Math"],
+  xavier: ["SAT Math", "College Counseling"],
   eunice: ["SAT English", "English Learning"],
   nika: ["SAT English", "English Learning"],
+  "sophia-lamas": ["SAT English"],
 };
 
 export function satTutorSpecialtyTags(tutorKey: string | null | undefined): string[] {
@@ -65,18 +65,19 @@ export function withSatTutorSpecialtyTags(
 /** Sophia Sleiman. Nika's SAT portal also includes Michelle and Sama's test student. */
 export const SOPHIA_SLEIMAN_SAT_USER_ID = "bf530aa6-faaa-43df-b3cf-140026f3313e";
 
-export const MICHELLE_NIKA_SAT_HOURLY_CENTS = 15_000;
+export const EUNICE_SAT_HOURLY_CENTS = 15_000;
+export const NIKA_SAT_HOURLY_CENTS = 15_000;
 export const SOPHIA_LAMAS_SAT_HOURLY_CENTS = 18_000;
 export const SAT_BUNDLE_HOURS = 10;
+export const SAT_FIVE_PACK_HOURS = 5;
 export const SAT_BUNDLE_DISCOUNT = 0.1;
-
-/** Michelle-only hourly overrides. Stored catalog rows and Stripe prices keep the standard rate. */
-const MICHELLE_SAT_HOURLY_OVERRIDES: Partial<Record<SatTutorKey, number>> = {
-  nika: MICHELLE_NIKA_SAT_HOURLY_CENTS,
-};
+export const SAT_RETIRED_LENGTH_SLUGS = SAT_TUTOR_KEYS.flatMap((tutorKey) => [
+  `sat-${tutorKey}-90`,
+  `sat-${tutorKey}-120`,
+]);
 
 const SAT_TUTORS = [
-  { key: "eunice" as const, firstName: "Eunice", fullName: "Eunice Chon", hourlyCents: 13_000 },
+  { key: "eunice" as const, firstName: "Eunice", fullName: "Eunice Chon", hourlyCents: EUNICE_SAT_HOURLY_CENTS },
   {
     key: "victoria" as const,
     firstName: "Victoria",
@@ -84,7 +85,7 @@ const SAT_TUTORS = [
     hourlyCents: 13_000,
   },
   { key: "xavier" as const, firstName: "Xavier", fullName: "Xavier Morales", hourlyCents: 20_000 },
-  { key: "nika" as const, firstName: "Nika", fullName: "Nika Raiffe", hourlyCents: 13_000 },
+  { key: "nika" as const, firstName: "Nika", fullName: "Nika Raiffe", hourlyCents: NIKA_SAT_HOURLY_CENTS },
   {
     key: "sophia-lamas" as const,
     firstName: "Sophia",
@@ -95,8 +96,6 @@ const SAT_TUTORS = [
 
 const SAT_LENGTHS = [
   { suffix: "60", durationHours: 1, label: "1 hour", minutesLabel: "60-minute" },
-  { suffix: "90", durationHours: 1.5, label: "1.5 hours", minutesLabel: "90-minute" },
-  { suffix: "120", durationHours: 2, label: "2 hours", minutesLabel: "120-minute" },
 ] as const;
 
 export type SatTutorProductSpec = {
@@ -136,6 +135,10 @@ function descriptionFor(
   return `One prepaid ${minutesLabel} SAT tutoring credit with ${firstName} at $${hourlyCents / 100}/hour.`;
 }
 
+function fivePackDescriptionFor(firstName: string, hourlyCents: number): string {
+  return `Five prepaid 60-minute SAT tutoring credits with ${firstName} at $${hourlyCents / 100}/hour.`;
+}
+
 function packageDescriptionFor(firstName: string, hourlyCents: number): string {
   const bundleHourly = satBundleHourlyCents(hourlyCents);
   return `Ten prepaid 60-minute SAT tutoring credits with ${firstName} at $${bundleHourly / 100}/hour. Save 10% with this 10-session package.`;
@@ -154,6 +157,17 @@ export const SAT_TUTOR_PRODUCTS: SatTutorProductSpec[] = SAT_TUTORS.flatMap((tut
     effectiveHourlyRateCents: tutor.hourlyCents,
   })),
   {
+    slug: `sat-${tutor.key}-5`,
+    tutorKey: tutor.key,
+    firstName: tutor.firstName,
+    fullName: tutor.fullName,
+    name: `SAT 5 hours with ${tutor.firstName}`,
+    description: fivePackDescriptionFor(tutor.firstName, tutor.hourlyCents),
+    durationHours: SAT_FIVE_PACK_HOURS,
+    totalPriceCents: tutor.hourlyCents * SAT_FIVE_PACK_HOURS,
+    effectiveHourlyRateCents: tutor.hourlyCents,
+  },
+  {
     slug: `sat-${tutor.key}-10`,
     tutorKey: tutor.key,
     firstName: tutor.firstName,
@@ -167,6 +181,7 @@ export const SAT_TUTOR_PRODUCTS: SatTutorProductSpec[] = SAT_TUTORS.flatMap((tut
 ]);
 
 export const SAT_TUTOR_PRODUCT_SLUGS = SAT_TUTOR_PRODUCTS.map((product) => product.slug);
+export const SAT_TUTOR_CREDIT_SLUGS = [...SAT_TUTOR_PRODUCT_SLUGS, ...SAT_RETIRED_LENGTH_SLUGS];
 
 const PRODUCT_BY_SLUG = new Map(SAT_TUTOR_PRODUCTS.map((product) => [product.slug, product]));
 
@@ -204,7 +219,10 @@ export function canBookSatTutor(
 }
 
 export function satTutorKeyForSlug(slug: string): SatTutorKey | null {
-  return PRODUCT_BY_SLUG.get(slug)?.tutorKey ?? null;
+  const listed = PRODUCT_BY_SLUG.get(slug)?.tutorKey;
+  if (listed) return listed;
+  const retired = slug.match(/^sat-(eunice|victoria|xavier|nika|sophia-lamas)-(90|120)$/);
+  return retired ? (retired[1] as SatTutorKey) : null;
 }
 
 export function satTutorKeyForName(name: string | null | undefined): SatTutorKey | null {
@@ -243,12 +261,8 @@ export function isStandardSatTutorProduct(product: {
 
 export function displayedSatHourlyCents(
   tutorKey: SatTutorKey,
-  user: MichelleIdentity | null | undefined,
+  _user: MichelleIdentity | null | undefined,
 ): number {
-  if (isMichelleMakaremUser(user)) {
-    const override = MICHELLE_SAT_HOURLY_OVERRIDES[tutorKey];
-    if (override !== undefined) return override;
-  }
   return SAT_TUTORS.find((tutor) => tutor.key === tutorKey)!.hourlyCents;
 }
 
@@ -263,6 +277,14 @@ export function displayedSatPriceCents(
   return priceForHourly(hourly, Number(product.durationHours));
 }
 
+export function displayedSatBookingPriceCents(
+  tutorKey: SatTutorKey,
+  durationMinutes: number,
+  user: MichelleIdentity | null | undefined,
+): number {
+  return priceForHourly(displayedSatHourlyCents(tutorKey, user), durationMinutes / 60);
+}
+
 export function displayedSatDescription(
   product: { slug: string; description: string; durationHours: number },
   user: MichelleIdentity | null | undefined,
@@ -273,6 +295,10 @@ export function displayedSatDescription(
   if (isSatBundleHours(Number(product.durationHours))) {
     if (satBundleHourlyCents(hourly) === spec.effectiveHourlyRateCents) return product.description;
     return packageDescriptionFor(spec.firstName, hourly);
+  }
+  if (Number(product.durationHours) === SAT_FIVE_PACK_HOURS) {
+    if (hourly === spec.effectiveHourlyRateCents) return product.description;
+    return fivePackDescriptionFor(spec.firstName, hourly);
   }
   if (hourly === spec.effectiveHourlyRateCents) return product.description;
   const length = SAT_LENGTHS.find((item) => item.durationHours === Number(product.durationHours));
@@ -321,6 +347,42 @@ export function satSpendableHours(
   const tutorHours = remainingCreditHoursForProducts(entries, args.tutorProductIds);
   if (!args.allowLegacy) return tutorHours;
   return roundCreditHours(tutorHours + legacySatHours(entries, args.legacyProductIds));
+}
+
+const SAT_CREDIT_DISPLAY_ORDER: SatTutorKey[] = ["eunice", "nika", "sophia-lamas", "xavier", "victoria"];
+
+export type SatTutorCreditBalance = {
+  tutorKey: SatTutorKey;
+  name: string;
+  hours: number;
+};
+
+/** Tagged remaining hours per tutor, plus leftover untagged/legacy hours so the rows add up to the ledger total. */
+export function satTutorCreditBalances(
+  entries: readonly SatLedgerEntry[],
+  products: ReadonlyArray<{ id: string; slug: string }>,
+  remainingHours: number,
+): { tutorBalances: SatTutorCreditBalance[]; unassignedHours: number } {
+  const hoursByTutor = new Map<SatTutorKey, number>();
+  for (const tutorKey of SAT_TUTOR_KEYS) {
+    const productIds = products
+      .filter((product) => satTutorKeyForSlug(product.slug) === tutorKey)
+      .map((product) => product.id);
+    hoursByTutor.set(tutorKey, remainingCreditHoursForProducts(entries, productIds));
+  }
+  const taggedHours = roundCreditHours(
+    [...hoursByTutor.values()].reduce((total, hours) => total + hours, 0),
+  );
+  const tutorBalances = SAT_CREDIT_DISPLAY_ORDER.flatMap((tutorKey) => {
+    const hours = hoursByTutor.get(tutorKey) ?? 0;
+    if (tutorKey === "victoria" && hours <= 0) return [];
+    const spec = SAT_TUTORS.find((tutor) => tutor.key === tutorKey);
+    return [{ tutorKey, name: spec?.firstName ?? tutorKey, hours }];
+  });
+  return {
+    tutorBalances,
+    unassignedHours: roundCreditHours(Math.max(0, remainingHours - taggedHours)),
+  };
 }
 
 export type SatDebit = { productId: string | null; hours: number };

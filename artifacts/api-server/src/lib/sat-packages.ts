@@ -6,6 +6,7 @@
 import {
   SAT_BUNDLE_HOURS,
   SAT_TUTOR_KEYS,
+  SAT_TUTOR_PRODUCTS,
   canBookSatTutor,
   displayedSatHourlyCents,
   satBundleHourlyCents,
@@ -169,6 +170,53 @@ export const SAT_CUSTOM_PACKAGE_PRODUCT = {
 
 export const SAT_PACKAGE_PRODUCTS = [...SAT_HYBRID_PACKAGES, SAT_CUSTOM_PACKAGE_PRODUCT];
 export const SAT_PACKAGE_PRODUCT_SLUGS = SAT_PACKAGE_PRODUCTS.map((product) => product.slug);
+
+export type SatStoredCatalogProduct = {
+  slug: string;
+  name: string;
+  description: string;
+  durationHours: unknown;
+  totalPriceCents: number;
+  effectiveHourlyRateCents: number;
+};
+
+export type SatCatalogAlignment = {
+  name: string;
+  description: string;
+  durationHours: number;
+  totalPriceCents: number;
+  effectiveHourlyRateCents: number;
+  clearStripeIds: boolean;
+};
+
+const CANONICAL_SAT_CATALOG = new Map(
+  [...SAT_TUTOR_PRODUCTS, ...SAT_PACKAGE_PRODUCTS].map((product) => [product.slug, product]),
+);
+
+/** Align a stored SAT catalog row to the current published rate. Historical payments stay unchanged. */
+export function satStoredCatalogAlignment(
+  product: SatStoredCatalogProduct,
+): SatCatalogAlignment | null {
+  const canonical = CANONICAL_SAT_CATALOG.get(product.slug);
+  if (!canonical) return null;
+  const durationHours = Number(product.durationHours);
+  const priceChanged = Number(product.totalPriceCents) !== canonical.totalPriceCents;
+  const matches =
+    product.name === canonical.name &&
+    product.description === canonical.description &&
+    durationHours === canonical.durationHours &&
+    !priceChanged &&
+    Number(product.effectiveHourlyRateCents) === canonical.effectiveHourlyRateCents;
+  if (matches) return null;
+  return {
+    name: canonical.name,
+    description: canonical.description,
+    durationHours: canonical.durationHours,
+    totalPriceCents: canonical.totalPriceCents,
+    effectiveHourlyRateCents: canonical.effectiveHourlyRateCents,
+    clearStripeIds: priceChanged,
+  };
+}
 
 const HYBRID_BY_SLUG = new Map(SAT_HYBRID_PACKAGES.map((product) => [product.slug, product]));
 

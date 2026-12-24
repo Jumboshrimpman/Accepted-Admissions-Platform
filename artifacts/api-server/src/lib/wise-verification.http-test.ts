@@ -213,7 +213,7 @@ test("Wise auto-verification matches strictly and grants credits once", async (t
       method: "POST",
       headers: { "content-type": "application/json" },
       body: creditPayload({
-        amount: 1548,
+        amount: 1620,
         currency: "USD",
         reference: "WISE-NONE",
         stepId: "missing-sig",
@@ -227,25 +227,25 @@ test("Wise auto-verification matches strictly and grants credits once", async (t
 
     const mismatches = [
       creditPayload({
-        amount: 1548,
+        amount: 1620,
         currency: "GBP",
         reference: order.referenceCode,
         stepId: `gbp-${suffix}`,
       }),
       creditPayload({
-        amount: 1547,
+        amount: 1619,
         currency: "USD",
         reference: order.referenceCode,
         stepId: `amount-${suffix}`,
       }),
       creditPayload({
-        amount: 1548,
+        amount: 1620,
         currency: "USD",
         reference: "WISE-WRONGREF",
         stepId: `ref-${suffix}`,
       }),
       creditPayload({
-        amount: 1548,
+        amount: 1620,
         currency: "USD",
         reference: order.referenceCode,
         stepId: `debit-${suffix}`,
@@ -272,7 +272,7 @@ test("Wise auto-verification matches strictly and grants credits once", async (t
     assert.equal(stillPending?.status, "pending");
 
     const matchBody = creditPayload({
-      amount: 1548,
+      amount: 1620,
       currency: "USD",
       reference: `Paid ${order.referenceCode}`,
       stepId: `match-${suffix}`,

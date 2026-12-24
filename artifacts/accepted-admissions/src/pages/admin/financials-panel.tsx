@@ -420,7 +420,7 @@ export function AdminFinancialsPanel() {
         <section className="space-y-3 rounded-2xl border p-4">
           <div>
             <h3 className="font-semibold">Authoritative SAT catalog</h3>
-            <p className="text-sm text-muted-foreground">Signed-in checkout sells SAT hours with Eunice ($130/hour) and Xavier ($200/hour). A 10-session package is 10% off that tutor’s hourly rate. Victoria is hidden from booking for now; her $130/hour rate, grants, past sessions, and prepaid hours stay. 1.5-hour and 2-hour sessions use that hourly rate. Michelle Makarem’s Nika checkout stays $150/hour. Existing prepaid $130 hours remain spendable with Eunice, and with Xavier for Michelle.</p>
+            <p className="text-sm text-muted-foreground">Signed-in checkout sells SAT hours with Eunice ($150/hour), Nika ($150/hour), Sophia Lamas ($180/hour), and Xavier ($200/hour). A 10-session package is 10% off that tutor’s hourly rate. Victoria is hidden from booking for now; her $130/hour rate, grants, past sessions, and prepaid hours stay. 1.5-hour and 2-hour sessions use that hourly rate. Existing prepaid $130 hours remain spendable with Eunice, and with Xavier for Michelle.</p>
           </div>
           <div className="hidden grid gap-3 md:grid-cols-5">
             <Input placeholder="Slug, e.g. sat-5-hour-package" value={productDraft.slug} onChange={(event) => setProductDraft({ ...productDraft, slug: event.target.value })} />

@@ -164,7 +164,7 @@ test("Wise checkout stays pending until an administrator grants credits once", a
     createdOrderIds.push(order.orderId);
     assert.equal(order.status, "pending");
     assert.equal(order.durationHours, 10);
-    assert.equal(order.amountCents, 154_800);
+    assert.equal(order.amountCents, 162_000);
     assert.equal(order.payeeEmail, "admin@acceptedadmissions.org");
     assert.match(order.referenceCode, /^WISE-/);
     assert.match(order.instructions, /admin@acceptedadmissions.org/);

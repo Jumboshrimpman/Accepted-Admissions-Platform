@@ -34,6 +34,16 @@ test("numeric ledger strings still summarize a restored hour as remaining", () =
   );
 });
 
+test("fractional 1.5 hour debits leave a clean remaining balance", () => {
+  assert.equal(
+    remainingCreditHours([
+      { entryType: "original", hours: 5 },
+      { entryType: "debit", hours: 1.5 },
+    ]),
+    3.5,
+  );
+});
+
 test("remaining hours coerce numeric ledger values so a used purchase is zero, not unpaid", () => {
   assert.equal(
     remainingCreditHours([

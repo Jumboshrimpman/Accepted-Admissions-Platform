@@ -129,7 +129,7 @@ test("HTTP client dashboard preview is administrator-only, student-scoped, and p
     assert.equal(preview.body.user.displayName, fixture.student.displayName);
     assert.equal(preview.body.user.role, "student");
     assert.equal(preview.body.previewOffer.name, "SAT 1 hour with Eunice");
-    assert.equal(preview.body.previewOffer.priceCents, 13000);
+    assert.equal(preview.body.previewOffer.priceCents, 15000);
     assert.equal(preview.body.previewOffer.durationMinutes, 60);
     assert.equal(Array.isArray(preview.body.previewOffers), true);
     assert.deepEqual(
@@ -138,7 +138,7 @@ test("HTTP client dashboard preview is administrator-only, student-scoped, and p
         priceCents: offer.priceCents,
       })),
       [
-        { slug: "sat-eunice-60", priceCents: 13000 },
+        { slug: "sat-eunice-60", priceCents: 15000 },
         { slug: "sat-xavier-60", priceCents: 20000 },
       ],
     );

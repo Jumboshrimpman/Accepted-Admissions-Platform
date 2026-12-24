@@ -92,7 +92,7 @@ test("dedupes the same tutor by email or first name, including Xavier", () => {
     [
       ["Eunice Chon", "SAT English · English Learning"],
       ["Nika Raiffe", "SAT English · English Learning"],
-      ["Xavier Morales", "SAT Math"],
+      ["Xavier Morales", "SAT Math · College Counseling"],
     ],
   );
 });

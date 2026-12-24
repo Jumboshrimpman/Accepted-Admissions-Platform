@@ -38,6 +38,7 @@ import {
   MICHELLE_MAKAREM_CLERK_USER_ID,
   MICHELLE_MAKAREM_EMAIL,
 } from "./calendar-pair-attendees";
+import { stripeCardCheckoutTotalCents } from "./stripe-card-fee";
 import { isMichelleMakaremUser } from "./sat-tutor-pricing";
 import { resetStripeClientForTests } from "./stripe-client";
 import { XAVIER_BOOKING_WEEKLY_HOURS } from "./booking";
@@ -502,14 +503,16 @@ test("direct checkout and credit pools apply to every bookable client", async (t
       {
         tutorProfileId: xavierProfile!.id,
         durationMinutes: 90,
-        slug: "sat-xavier-90",
-        cents: 30_000,
+        slug: "sat-xavier-60",
+        tuitionCents: 30_000,
+        catalogCents: 20_000,
       },
       {
         tutorProfileId: euniceProfile!.id,
         durationMinutes: 60,
         slug: "sat-eunice-60",
-        cents: 13_000,
+        tuitionCents: 15_000,
+        catalogCents: 15_000,
       },
     ];
     const hiddenVictoria = await postJson(satServer.baseUrl, "/api/payments/checkout", {
@@ -523,7 +526,7 @@ test("direct checkout and credit pools apply to every bookable client", async (t
     for (const item of satCheckouts) {
       const product = await productBySlug(item.slug);
       assert.ok(product, item.slug);
-      assert.equal(Number(product.totalPriceCents), item.cents, item.slug);
+      assert.equal(Number(product.totalPriceCents), item.catalogCents, item.slug);
       const startTime = nextOpenStart(item.durationMinutes);
       const checkout = await postJson(satServer.baseUrl, "/api/payments/checkout", {
         tutorProfileId: item.tutorProfileId,
@@ -546,15 +549,20 @@ test("direct checkout and credit pools apply to every bookable client", async (t
       createdPaymentIds.push(payment.id);
       if (payment.invoiceId) createdInvoiceIds.push(payment.invoiceId);
       assert.equal(payment.productId, product.id, item.slug);
-      assert.equal(Number(payment.amountCents), item.cents, item.slug);
+      assert.equal(Number(payment.amountCents), stripeCardCheckoutTotalCents(item.tuitionCents), item.slug);
+      assert.equal(
+        Number((payment.auditMetadata as { tuitionSubtotalCents?: number }).tuitionSubtotalCents),
+        item.tuitionCents,
+        item.slug,
+      );
       assert.notEqual(Number(payment.amountCents), 1);
       assert.equal((payment.auditMetadata as { offer?: string }).offer, item.slug);
     }
 
     const michelleXavier = [
       { durationMinutes: 60, slug: "sat-xavier-60", chargeCents: 20_000, catalogCents: 20_000 },
-      { durationMinutes: 90, slug: "sat-xavier-90", chargeCents: 30_000, catalogCents: 30_000 },
-      { durationMinutes: 120, slug: "sat-xavier-120", chargeCents: 40_000, catalogCents: 40_000 },
+      { durationMinutes: 90, slug: "sat-xavier-60", chargeCents: 30_000, catalogCents: 20_000 },
+      { durationMinutes: 120, slug: "sat-xavier-60", chargeCents: 40_000, catalogCents: 20_000 },
     ] as const;
     for (const item of michelleXavier) {
       const product = await productBySlug(item.slug);
@@ -590,12 +598,16 @@ test("direct checkout and credit pools apply to every bookable client", async (t
         bookingIntent?: { tutorProfileId?: string; durationMinutes?: number };
       };
       assert.equal(payment.productId, product.id, item.slug);
-      assert.equal(Number(payment.amountCents), item.chargeCents, item.slug);
-      assert.equal(Number(payment.amountCents), item.catalogCents, item.slug);
+      assert.equal(Number(payment.amountCents), stripeCardCheckoutTotalCents(item.chargeCents), item.slug);
+      assert.equal(
+        Number((payment.auditMetadata as { tuitionSubtotalCents?: number }).tuitionSubtotalCents),
+        item.chargeCents,
+        item.slug,
+      );
       assert.notEqual(Number(payment.amountCents), 1);
       assert.equal(metadata.offer, item.slug);
       assert.equal(metadata.catalogPriceCents, item.catalogCents);
-      assert.equal(metadata.clientPriceOverride, false);
+      assert.equal(metadata.clientPriceOverride, item.chargeCents !== item.catalogCents);
       assert.equal(metadata.bookingIntent?.tutorProfileId, xavierProfile!.id);
       assert.equal(metadata.bookingIntent?.durationMinutes, item.durationMinutes);
     }
@@ -615,7 +627,7 @@ test("direct checkout and credit pools apply to every bookable client", async (t
     else process.env.SESSION_SECRET = previousCheckoutSecret;
 
     const pendingStart = "2026-12-04T15:00:00.000Z";
-    const satXavier = await productBySlug("sat-xavier-90");
+    const satXavier = await productBySlug("sat-xavier-60");
     assert.ok(satXavier);
     const [pendingInvoice] = await db
       .insert(invoicesTable)

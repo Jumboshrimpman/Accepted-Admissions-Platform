@@ -2355,7 +2355,7 @@ describe("authenticated role dashboard flows", () => {
     expect(screen.queryByRole("link", { name: /Purchase session credits/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /Buy more SAT credits/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /Purchase SAT/i })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Book SAT" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Book sessions" })).toBeNull();
     expect(screen.queryByText("Book a prepaid SAT session")).toBeNull();
     expect(screen.getByRole("link", { name: /Open workspace/i }).getAttribute("href")).toMatch(
       /^\/tutor\//,

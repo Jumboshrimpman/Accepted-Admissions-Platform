@@ -1,8 +1,9 @@
 /** Specialty tags shown on SAT pricing cards and tutor listings. */
 export const SAT_TUTOR_SPECIALTY_TAGS: Record<string, readonly string[]> = {
-  xavier: ["SAT Math"],
+  xavier: ["SAT Math", "College Counseling"],
   eunice: ["SAT English", "English Learning"],
   nika: ["SAT English", "English Learning"],
+  "sophia-lamas": ["SAT English"],
 };
 
 const TAGS_BY_NAME: Record<string, readonly string[]> = {
@@ -12,6 +13,8 @@ const TAGS_BY_NAME: Record<string, readonly string[]> = {
   eunice: SAT_TUTOR_SPECIALTY_TAGS.eunice!,
   "nika raiffe": SAT_TUTOR_SPECIALTY_TAGS.nika!,
   nika: SAT_TUTOR_SPECIALTY_TAGS.nika!,
+  "sophia lamas": SAT_TUTOR_SPECIALTY_TAGS["sophia-lamas"]!,
+  sophia: SAT_TUTOR_SPECIALTY_TAGS["sophia-lamas"]!,
 };
 
 export function satTutorSpecialtyTags(tutorKey: string | null | undefined): string[] {

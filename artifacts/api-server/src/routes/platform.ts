@@ -374,12 +374,15 @@ import {
 import {
   SAT_TUTOR_PRODUCTS,
   SAT_TUTOR_PRODUCT_SLUGS,
+  SAT_TUTOR_CREDIT_SLUGS,
+  SAT_RETIRED_LENGTH_SLUGS,
   SOPHIA_SLEIMAN_SAT_USER_ID,
   allowsLegacySatPool,
   canBookSatTutor,
   displayedSatDescription,
   displayedSatHourlyCents,
   displayedSatPriceCents,
+  displayedSatBookingPriceCents,
   isLegacySharedSatSlug,
   isMichelleMakaremUser,
   isStandardSatTutorProduct,
@@ -388,14 +391,17 @@ import {
   satSpendableHours,
   satTutorHourSlug,
   satTutorKeyForName,
+  satTutorCreditBalances,
   satTutorKeyForSlug,
   withSatTutorSpecialtyTags,
   satTutorProductSortKey,
   isSatBundleHours,
   satBundleHourlyCents,
 } from "../lib/sat-tutor-pricing";
+import { dedupeBookingTutorsByName } from "../lib/booking-tutor-dedupe";
 import {
   SAT_PACKAGE_PRODUCTS,
+  satStoredCatalogAlignment,
   canBuySatHybridPackage,
   compactPackageAllocations,
   customPackageAllocationsFromBody,
@@ -460,6 +466,7 @@ import {
   stripeErrorMessage,
   voidHostedInvoice,
 } from "../lib/payment-service";
+import { stripeCheckoutCharge } from "../lib/stripe-card-fee";
 import {
   backfillPaidUncreditedPayments,
   listPaidUncreditedPayments,
@@ -4867,7 +4874,33 @@ async function ensureSatTutorProducts(): Promise<void> {
         active: true,
       })
       .onConflictDoNothing({ target: satProductsTable.slug });
+    const [stored] = await db
+      .select()
+      .from(satProductsTable)
+      .where(eq(satProductsTable.slug, product.slug))
+      .limit(1);
+    if (!stored) continue;
+    const alignment = satStoredCatalogAlignment(stored);
+    if (!alignment) continue;
+    await db
+      .update(satProductsTable)
+      .set({
+        name: alignment.name,
+        description: alignment.description,
+        durationHours: alignment.durationHours,
+        totalPriceCents: alignment.totalPriceCents,
+        effectiveHourlyRateCents: alignment.effectiveHourlyRateCents,
+        ...(alignment.clearStripeIds
+          ? { stripeProductId: null, stripePriceId: null }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(satProductsTable.id, stored.id));
   }
+  await db
+    .update(satProductsTable)
+    .set({ active: false, updatedAt: new Date() })
+    .where(inArray(satProductsTable.slug, [...SAT_RETIRED_LENGTH_SLUGS]));
 }
 
 async function listActiveSatTutorProducts() {
@@ -4887,13 +4920,22 @@ async function listActiveSatTutorProducts() {
     .sort((left, right) => satTutorProductSortKey(left.slug) - satTutorProductSortKey(right.slug));
 }
 
+/** Credit-bearing SAT tutor rows, including retired 90/120 SKUs that still hold prepaid hours. */
+async function listSatTutorCreditProducts() {
+  await ensureSatTutorProducts();
+  return db
+    .select({ id: satProductsTable.id, slug: satProductsTable.slug })
+    .from(satProductsTable)
+    .where(inArray(satProductsTable.slug, [...SAT_TUTOR_CREDIT_SLUGS]));
+}
+
 async function satCreditCatalog() {
   await ensureSatTutorProducts();
   return db
     .select({ id: satProductsTable.id, slug: satProductsTable.slug })
     .from(satProductsTable)
     .where(
-      inArray(satProductsTable.slug, [...SAT_TUTOR_PRODUCT_SLUGS, ...ACCEPTED_SAT_CATALOG_SLUGS]),
+      inArray(satProductsTable.slug, [...SAT_TUTOR_CREDIT_SLUGS, ...ACCEPTED_SAT_CATALOG_SLUGS]),
     );
 }
 
@@ -8668,7 +8710,7 @@ router.get("/booking/tutors", async (req: AuthedRequest, res): Promise<void> => 
     res.json(await consultingTutorList(req.appUser!.id));
     return;
   }
-  const tutors = await db
+  const tutors = dedupeBookingTutorsByName(await db
     .select({
       id: tutorProfilesTable.id,
       name: tutorProfilesTable.name,
@@ -8679,6 +8721,7 @@ router.get("/booking/tutors", async (req: AuthedRequest, res): Promise<void> => 
       subjects: tutorProfilesTable.subjects,
       calendarStatus: tutorProfilesTable.calendarStatus,
       email: tutorProfilesTable.email,
+      userId: tutorProfilesTable.userId,
     })
     .from(tutorProfilesTable)
     .where(
@@ -8695,7 +8738,7 @@ router.get("/booking/tutors", async (req: AuthedRequest, res): Promise<void> => 
         ),
       ),
     )
-    .orderBy(asc(tutorProfilesTable.name));
+    .orderBy(asc(tutorProfilesTable.name)));
   const [catalog, entries, rules] = await Promise.all([
     satCreditCatalog(),
     db
@@ -8728,7 +8771,7 @@ router.get("/booking/tutors", async (req: AuthedRequest, res): Promise<void> => 
     .map((product) => product.id);
   res.json(
     tutors.map((tutor) => {
-      const { email, ...publicTutor } = tutor;
+      const { email, userId: _userId, ...publicTutor } = tutor;
       const tutorKey = satTutorKeyForName(tutor.name);
       const tutorProductIds = tutorKey
         ? catalog.filter((product) => satTutorKeyForSlug(product.slug) === tutorKey).map((product) => product.id)
@@ -10200,11 +10243,27 @@ router.post(
         return;
       }
     }
-    const chargeCents = packageQuote
+    const tuitionCents = packageQuote
       ? packageQuote.packagePriceCents
-      : !testCheckout && checkoutAudienceForSlug(req.appUser!.id, product.slug, req.appUser) === "sat"
-        ? displayedSatPriceCents(product, req.appUser)
-        : product.totalPriceCents;
+      : bookingIntent &&
+          !testCheckout &&
+          checkoutAudienceForSlug(req.appUser!.id, product.slug, req.appUser) === "sat" &&
+          satTutorKeyForSlug(product.slug)
+        ? displayedSatBookingPriceCents(
+            satTutorKeyForSlug(product.slug)!,
+            bookingIntent.durationMinutes,
+            req.appUser,
+          )
+        : !testCheckout && checkoutAudienceForSlug(req.appUser!.id, product.slug, req.appUser) === "sat"
+          ? displayedSatPriceCents(product, req.appUser)
+          : product.totalPriceCents;
+    const satCardCheckout =
+      !testCheckout && checkoutAudienceForSlug(req.appUser!.id, product.slug, req.appUser) === "sat";
+    const cardCharge = satCardCheckout ? stripeCheckoutCharge(tuitionCents) : null;
+    const chargeCents = cardCharge ? cardCharge.stripeTotalCents : tuitionCents;
+    const creditHours = bookingIntent
+      ? bookingIntent.durationMinutes / 60
+      : Number(product.durationHours);
     if (bookingIntent) {
       try {
         await assertDirectCheckoutSlotOpen(req.appUser!.id, bookingIntent);
@@ -10230,13 +10289,23 @@ router.post(
           description: product.name,
           clientName: req.appUser!.displayName,
           clientEmail: req.appUser!.email,
-          lineItems: [{
-            description: product.name,
-            quantity: 1,
-            unitPriceCents: chargeCents,
-            productId: product.id,
-          }],
-          subtotalCents: chargeCents,
+          lineItems: [
+            {
+              description: product.name,
+              quantity: 1,
+              unitPriceCents: tuitionCents,
+              productId: product.id,
+            },
+            ...(cardCharge && cardCharge.stripeFeeCents > 0
+              ? [{
+                  description: "Card processing fee",
+                  quantity: 1,
+                  unitPriceCents: cardCharge.stripeFeeCents,
+                  productId: product.id,
+                }]
+              : []),
+          ],
+          subtotalCents: tuitionCents,
           totalCents: chargeCents,
           createdBy: req.appUser!.id,
         })
@@ -10256,9 +10325,11 @@ router.post(
             offer: product.slug,
             owner: "accepted_admissions",
             customerEmail: req.appUser!.email,
-            creditsGrantedOnPaidWebhook: product.durationHours,
+            creditsGrantedOnPaidWebhook: creditHours,
             catalogPriceCents: product.totalPriceCents,
-            clientPriceOverride: chargeCents !== product.totalPriceCents,
+            tuitionSubtotalCents: tuitionCents,
+            stripeFeeCents: cardCharge?.stripeFeeCents ?? 0,
+            clientPriceOverride: tuitionCents !== product.totalPriceCents,
             ...(packageQuote
               ? {
                   packageAllocations: compactPackageAllocations(packageQuote.allocations),
@@ -10305,7 +10376,8 @@ router.post(
         paymentId: payment.id,
         successUrl,
         cancelUrl,
-        unitAmountCents: chargeCents,
+        unitAmountCents: tuitionCents,
+        stripeFeeCents: cardCharge?.stripeFeeCents ?? 0,
         expiresAtUnix: holdExpiresAt ? checkoutHoldExpiresAtUnix(holdExpiresAt) : undefined,
         extraMetadata: packageQuote
           ? { package_allocations: JSON.stringify(compactPackageAllocations(packageQuote.allocations)) }
@@ -11471,10 +11543,42 @@ router.get("/credits", async (req: AuthedRequest, res): Promise<void> => {
     }
   }
   const creditSummary = creditHoursSummary(visibleEntries);
+  const consultingCredits = collegeConsultingServiceRequested(req.query.service);
+  let tutorBalances: Array<{ tutorKey: string; name: string; hours: number }> = [];
+  let unassignedHours = creditSummary.remainingHours;
+  if (consultingCredits) {
+    const consultingProducts = await db
+      .select({ id: satProductsTable.id, slug: satProductsTable.slug })
+      .from(satProductsTable)
+      .where(inArray(satProductsTable.slug, [...COLLEGE_CONSULTING_SLUGS]));
+    const consultingRows = consultingTutorCredits({
+      entries: visibleEntries,
+      products: consultingProducts,
+      calendars: {},
+    });
+    tutorBalances = consultingRows.map((tutor) => ({
+      tutorKey: tutor.tutorKey,
+      name: tutor.name,
+      hours: tutor.prepaidHours,
+    }));
+    const taggedHours = tutorBalances.reduce((total, tutor) => total + tutor.hours, 0);
+    unassignedHours = Math.max(0, Math.round((creditSummary.remainingHours - taggedHours) * 100) / 100);
+  } else {
+    const catalog = await satCreditCatalog();
+    const satBreakdown = satTutorCreditBalances(
+      visibleEntries,
+      catalog,
+      creditSummary.remainingHours,
+    );
+    tutorBalances = satBreakdown.tutorBalances;
+    unassignedHours = satBreakdown.unassignedHours;
+  }
   res.json({
     readOnly: req.appUser!.role === "viewer",
     ...creditSummary,
     remainingHours: creditSummary.remainingHours,
+    tutorBalances,
+    unassignedHours,
     entries: visibleEntries,
     providerStatus: {
       payments: process.env.STRIPE_WEBHOOK_SECRET
@@ -14716,7 +14820,7 @@ async function dashboardDataForUser(
       .from(satProductsTable)
       .where(
         inArray(satProductsTable.slug, [
-          ...SAT_TUTOR_PRODUCT_SLUGS,
+          ...SAT_TUTOR_CREDIT_SLUGS,
           ...ACCEPTED_SAT_CATALOG_SLUGS,
         ]),
       );
@@ -15009,6 +15113,7 @@ router.get(
         })
         .from(creditLedgerTable)
         .where(eq(creditLedgerTable.clientUserId, client.id));
+      const creditProducts = await listSatTutorCreditProducts();
       const prepaidHours = {
         eunice: 0,
         victoria: 0,
@@ -15019,7 +15124,7 @@ router.get(
       for (const tutorKey of ["eunice", "victoria", "xavier", "nika"] as const) {
         prepaidHours[tutorKey] = remainingCreditHoursForProducts(
           sophiaLedger,
-          catalogProducts
+          creditProducts
             .filter((product) => satTutorKeyForSlug(product.slug) === tutorKey)
             .map((product) => product.id),
         );

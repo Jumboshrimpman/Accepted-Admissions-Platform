@@ -1078,7 +1078,7 @@ test("Nika still skips free/busy when disconnected and writes her own calendar w
       googleAccountEmail: ADMIN_CALENDAR_ACCOUNT_EMAIL,
     });
 
-    const product = await ensureProduct("sat-nika-60", "SAT 1 hour with Nika", 13_000);
+    const product = await ensureProduct("sat-nika-60", "SAT 1 hour with Nika", 15_000);
     createdProduct = product.created;
     const [credit] = await db
       .insert(creditLedgerTable)

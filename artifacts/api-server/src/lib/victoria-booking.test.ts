@@ -96,8 +96,8 @@ test("with the switch on, Sophia's preview shows Victoria at $130 until her cale
     })),
     [
       { tutorKey: "xavier", hourlyRateCents: 20_000, comingSoon: false, bookable: true },
-      { tutorKey: "nika", hourlyRateCents: 13_000, comingSoon: false, bookable: true },
-      { tutorKey: "eunice", hourlyRateCents: 13_000, comingSoon: false, bookable: true },
+      { tutorKey: "nika", hourlyRateCents: 15_000, comingSoon: false, bookable: true },
+      { tutorKey: "eunice", hourlyRateCents: 15_000, comingSoon: false, bookable: true },
       { tutorKey: "victoria", hourlyRateCents: 13_000, comingSoon: true, bookable: false },
     ],
   );

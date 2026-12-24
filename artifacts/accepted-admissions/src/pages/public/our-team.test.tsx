@@ -92,6 +92,7 @@ describe("OurTeam publication gate", () => {
     expect(await screen.findByText("Rosanna Kataja")).toBeTruthy();
     expect(screen.getByText("Xavier Morales")).toBeTruthy();
     expect(screen.getByTestId("team-specialty-xavier").textContent).toContain("SAT Math");
+    expect(screen.getByTestId("team-specialty-xavier").textContent).toContain("College Counseling");
     expect(screen.getByTestId("team-specialty-nika").textContent).toContain("SAT English");
     expect(screen.getByTestId("team-specialty-nika").textContent).toContain("English Learning");
     expect(

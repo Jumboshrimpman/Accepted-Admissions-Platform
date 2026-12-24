@@ -76,7 +76,14 @@ export async function grantPaidPurchaseCredits(
     }
     return { hours, inserted: insertedAny };
   }
-  const hours = purchaseCreditHours(args.product);
+  const metadataHours = Number(
+    (args.payment.auditMetadata as { creditsGrantedOnPaidWebhook?: unknown } | null | undefined)
+      ?.creditsGrantedOnPaidWebhook,
+  );
+  const hours =
+    Number.isFinite(metadataHours) && metadataHours > 0
+      ? metadataHours
+      : purchaseCreditHours(args.product);
   const [inserted] = await tx
     .insert(creditLedgerTable)
     .values({

@@ -5,7 +5,9 @@ export const PORTAL_SAT_HREF = `${PORTAL_HOME_HREF}#${PORTAL_BOOKING_SECTION_ID}
 export const PORTAL_SAT_PURCHASE_HREF = "/portal/sat";
 /** Client SAT pages use this to open Change time on the prepaid booking card. */
 export const PORTAL_BEGIN_RESCHEDULE_EVENT = "aa-portal-begin-reschedule";
-export const PORTAL_SAT_BOOK_LABEL = "Book SAT";
+/** Opens the nested Book a tutor area before Change time scrolls to the calendar. */
+export const PORTAL_OPEN_BOOK_TUTOR_EVENT = "aa-portal-open-book-tutor";
+export const PORTAL_SAT_BOOK_LABEL = "Book sessions";
 export const PORTAL_COLLEGE_CONSULTING_BOOK_LABEL = "Book College Consulting";
 export const PORTAL_SAT_PURCHASE_LABEL = "Purchase SAT hours";
 export const PORTAL_SAT_TUTOR_HREF = "/tutor";
@@ -102,9 +104,16 @@ export function isPortalHomePath(location: string): boolean {
 export function scrollToPortalBooking(): boolean {
   const node = document.getElementById(PORTAL_BOOKING_SECTION_ID);
   if (!node) return false;
-  // Some students start with the booking section collapsed; open it first.
-  const wrapper = typeof node.closest === "function" ? node.closest("details") : null;
-  if (wrapper && !wrapper.open) wrapper.open = true;
+  // Press to Book and any nested details start collapsed; open every ancestor first.
+  let current: HTMLElement | null = node;
+  while (current) {
+    if (current instanceof HTMLDetailsElement && !current.open) {
+      current.open = true;
+      current.dispatchEvent(new Event("toggle"));
+    }
+    current = current.parentElement;
+  }
+  window.dispatchEvent(new Event(PORTAL_OPEN_BOOK_TUTOR_EVENT));
   node.scrollIntoView({ behavior: "smooth", block: "start" });
   return true;
 }

@@ -60,7 +60,7 @@ export default function SatOfferings() {
     Boolean(isSignedIn) && (currentUserLoading || (signedInStudent && dashboard.isLoading && !dashboard.data));
   const pricingHref = canBookPay ? "/portal/sat" : signedInStudent ? "/portal" : satPricingSignInHref();
   const pricingLabel = canBookPay
-    ? "Open SAT book and pay"
+    ? "Open Book sessions"
     : accountPending
       ? "Checking account access…"
       : signedInStudent

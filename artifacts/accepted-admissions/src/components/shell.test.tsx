@@ -138,7 +138,7 @@ describe("Shell", () => {
     expect(screen.queryByText("Portal access unavailable")).toBeNull();
   });
 
-  it("hides Finance from admin nav and offers Book SAT from the client portal", () => {
+  it("hides Finance from admin nav and offers Book sessions from the client portal", () => {
     currentUser.isLoading = false;
     currentUser.data = {
       role: "administrator",
@@ -165,7 +165,7 @@ describe("Shell", () => {
         <Shell>Portal content</Shell>
       </ErrorBoundary>,
     );
-    expect(screen.getByRole("link", { name: "Book SAT" }).getAttribute("href")).toBe(
+    expect(screen.getByRole("link", { name: "Book sessions" }).getAttribute("href")).toBe(
       "/portal#booking-schedule",
     );
     expect(screen.queryByRole("link", { name: "Connections" })).toBeNull();
@@ -183,7 +183,7 @@ describe("Shell", () => {
         <Shell>Portal content</Shell>
       </ErrorBoundary>,
     );
-    expect(screen.queryByRole("link", { name: "Book SAT" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Book sessions" })).toBeNull();
 
     currentUser.data = {
       role: "viewer",
@@ -195,10 +195,10 @@ describe("Shell", () => {
         <Shell>Portal content</Shell>
       </ErrorBoundary>,
     );
-    expect(screen.queryByRole("link", { name: "Book SAT" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Book sessions" })).toBeNull();
   });
 
-  it("hides Book SAT and purchase links from tutor chrome", () => {
+  it("hides Book sessions and purchase links from tutor chrome", () => {
     currentUser.isLoading = false;
     currentUser.data = {
       role: "tutor",
@@ -213,7 +213,7 @@ describe("Shell", () => {
     expect(screen.getByRole("link", { name: "Profile" }).getAttribute("href")).toBe(
       "/tutor/profile",
     );
-    expect(screen.queryByRole("link", { name: "Book SAT" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Book sessions" })).toBeNull();
     expect(screen.queryByRole("link", { name: /Purchase session credits/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /Buy more SAT credits/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /Purchase SAT/i })).toBeNull();

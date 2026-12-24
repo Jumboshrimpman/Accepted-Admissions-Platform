@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -8,7 +8,7 @@ import {
   useGetCurrentUser,
   useGetDashboard,
 } from "@workspace/api-client-react";
-import { CheckCircle2, RotateCcw, WalletCards } from "lucide-react";
+import { CheckCircle2, ChevronDown } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,8 +18,8 @@ import { EssayEditingOffer, EssayRequestsPanel, isEssayProductSlug } from "@/com
 import { portalCheckoutCopy } from "@/lib/consulting-tutor-display";
 import { satTutorSpecialtyTags } from "@/lib/sat-tutor-tags";
 import {
-  PORTAL_BEGIN_RESCHEDULE_EVENT,
   PORTAL_BOOKING_SECTION_ID,
+  PORTAL_OPEN_BOOK_TUTOR_EVENT,
   PORTAL_SAT_PURCHASE_HREF,
   PORTAL_SAT_TUTOR_DENIED_BODY,
   PORTAL_SAT_TUTOR_DENIED_TITLE,
@@ -27,10 +27,11 @@ import {
   canPurchaseOrBookSatCredits,
   isOffPlatformProgramClient,
   isSamaPostgradTestEmail,
+  scrollToPortalBooking,
   showsCollegeConsultingAccount,
   showsSelfServeSatCommerce,
-  SOPHIA_SLEIMAN_SAT_USER_ID,
 } from "@/lib/portal-sat";
+import { CollapsibleBookingSection } from "@/components/collapsible-booking-section";
 import {
   type PaymentCreditBanner,
   paymentCreditBannerCopy,
@@ -39,15 +40,7 @@ import {
   formatPrepaidCreditCount,
 } from "@/lib/portal-sat-payment";
 import { isLiveListedSession } from "@/lib/quiz-content";
-import { SessionListDisclosure } from "@/components/session-list-disclosure";
-import {
-  canCancelOrRescheduleSession,
-  collapsedListedSessions,
-  formatSessionDateTime,
-  optionalClientTimezone,
-  uniqueListedSessions,
-  withDisplayTimezone,
-} from "@/lib/session-display";
+import { uniqueListedSessions } from "@/lib/session-display";
 
 type Product = {
   id: string;
@@ -69,7 +62,7 @@ type WiseCheckoutResult = {
   payeeEmail: string;
 };
 
-const SAT_TUTOR_SLUG = /^sat-(eunice|victoria|xavier|nika|sophia-lamas)-(60|90|120|10)$/;
+const SAT_TUTOR_SLUG = /^sat-(eunice|victoria|xavier|nika|sophia-lamas)-(60|5|10)$/;
 const SAT_HYBRID_SLUG = /^sat-complete-/;
 
 type PackageAllocation = { tutorKey: string; hours: number };
@@ -104,17 +97,75 @@ function satTutorKeyFromSlug(slug: string): string | null {
   return slug.match(SAT_TUTOR_SLUG)?.[1] ?? null;
 }
 
-function satOfferKind(product: Product): "single" | "package" | "length" {
+function satOfferKind(product: Product): "single" | "five" | "package" | "length" {
   if (product.durationHours === 10 || product.slug.endsWith("-10")) return "package";
+  if (product.durationHours === 5 || product.slug.endsWith("-5")) return "five";
   if (product.durationHours === 1 || product.slug.endsWith("-60")) return "single";
   return "length";
 }
 
-function SpecialtyTags({ tutorKey, testId }: { tutorKey: string; testId: string }) {
+function stripeCardCheckoutTotalCents(subtotalCents: number): number {
+  if (subtotalCents <= 0) return 0;
+  return Math.ceil((subtotalCents + 30) / (1 - 0.029));
+}
+
+function formatUsdExact(cents: number): string {
+  return (cents / 100).toLocaleString(undefined, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function WiseMark() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor">
+      <path d="M4.2 7.2h3.1l2.1 6.4 2.2-6.4h2.7l2.2 6.4 2.1-6.4h3.1L17.4 18h-3.2l-2.2-6.3L9.8 18H6.6L4.2 7.2Z" />
+    </svg>
+  );
+}
+
+function CheckoutFeeCompare({ subtotalCents, testId }: { subtotalCents: number; testId: string }) {
+  const stripeTotal = stripeCardCheckoutTotalCents(subtotalCents);
+  const fee = stripeTotal - subtotalCents;
+  return (
+    <div className="mt-3 grid gap-2 rounded-lg bg-muted/50 p-3 text-sm" data-testid={testId}>
+      <p>
+        <span className="font-medium">Wise:</span> {formatUsd(subtotalCents)}
+        <span className="text-muted-foreground"> · $0 fees · No additional checkout fees</span>
+      </p>
+      <p>
+        <span className="font-medium">Card (Stripe):</span> {formatUsd(subtotalCents)} + {formatUsdExact(fee)} fee
+        {" · "}
+        {formatUsdExact(stripeTotal)} total
+      </p>
+    </div>
+  );
+}
+
+function WisePayLabel({ busy }: { busy: boolean }) {
+  return (
+    <span className="inline-flex items-center justify-center gap-2">
+      <WiseMark />
+      {busy ? "Creating Wise order…" : "Pay with Wise · $0 fees"}
+    </span>
+  );
+}
+
+function SpecialtyTags({
+  tutorKey,
+  testId,
+  className = "mt-2 flex flex-wrap gap-1.5",
+}: {
+  tutorKey: string;
+  testId: string;
+  className?: string;
+}) {
   const tags = satTutorSpecialtyTags(tutorKey);
   if (tags.length === 0) return null;
   return (
-    <div className="mt-2 flex flex-wrap gap-1.5" data-testid={testId}>
+    <div className={className} data-testid={testId}>
       {tags.map((tag) => (
         <Badge key={tag} variant="outline" className="rounded-full text-xs">
           {tag}
@@ -124,10 +175,74 @@ function SpecialtyTags({ tutorKey, testId }: { tutorKey: string; testId: string 
   );
 }
 
+function CollapsiblePurchaseSection({
+  testId,
+  title,
+  subtitle,
+  tutorKey,
+  hourlyRateCents,
+  openOnBookTutorJump = false,
+  children,
+}: {
+  testId: string;
+  title: string;
+  subtitle?: string;
+  tutorKey?: string | null;
+  hourlyRateCents?: number | null;
+  openOnBookTutorJump?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!openOnBookTutorJump) return;
+    const openSection = () => setOpen(true);
+    window.addEventListener(PORTAL_OPEN_BOOK_TUTOR_EVENT, openSection);
+    return () => window.removeEventListener(PORTAL_OPEN_BOOK_TUTOR_EVENT, openSection);
+  }, [openOnBookTutorJump]);
+  return (
+    <section className="rounded-2xl border bg-card" data-testid={testId}>
+      <button
+        type="button"
+        className="flex w-full items-start justify-between gap-3 px-4 py-4 text-left sm:px-5"
+        aria-expanded={open}
+        data-testid={`${testId}-toggle`}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="min-w-0">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold">{title}</span>
+            {hourlyRateCents && open ? (
+              <span className="text-sm font-medium text-muted-foreground">
+                {formatUsd(hourlyRateCents)}/hr
+              </span>
+            ) : null}
+          </span>
+          {tutorKey ? (
+            <SpecialtyTags
+              tutorKey={tutorKey}
+              testId={`${testId}-tags`}
+              className="mt-2 flex flex-wrap gap-1.5"
+            />
+          ) : null}
+          {subtitle ? <span className="mt-1 block text-sm text-muted-foreground">{subtitle}</span> : null}
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium">
+          {open ? "Hide" : "Show"}
+          <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
+        </span>
+      </button>
+      <div className="border-t px-4 py-4 sm:px-5" hidden={!open} data-testid={`${testId}-panel`}>
+        {children}
+      </div>
+    </section>
+  );
+}
+
 function satOfferTitle(product: Product): string {
   if (!satTutorKeyFromSlug(product.slug)) return portalCheckoutCopy(product.name);
   const kind = satOfferKind(product);
   if (kind === "package") return "10-Session Package (Save 10%)";
+  if (kind === "five") return "5-Hour Pack";
   if (kind === "single") return "Single Session";
   return portalCheckoutCopy(product.name);
 }
@@ -177,9 +292,12 @@ export default function PortalSat() {
   const [ledgerHours, setLedgerHours] = useState<number | null>(null);
   const [ledgerPurchasedHours, setLedgerPurchasedHours] = useState<number | null>(null);
   const [ledgerUsedHours, setLedgerUsedHours] = useState<number | null>(null);
+  const [tutorCreditBalances, setTutorCreditBalances] = useState<
+    Array<{ tutorKey: string; name: string; hours: number }>
+  >([]);
+  const [unassignedCreditHours, setUnassignedCreditHours] = useState(0);
   const [creditPollTimedOut, setCreditPollTimedOut] = useState(false);
   const [reconcilingPayment, setReconcilingPayment] = useState(false);
-  const [showAllUpcoming, setShowAllUpcoming] = useState(false);
   const query = location.includes("?") ? location.slice(location.indexOf("?") + 1) : "";
   const flow = new URLSearchParams(query).get("flow");
   const samaTrial = isSamaPostgradTestEmail(currentUser?.email ?? dashboard.data?.user?.email);
@@ -204,6 +322,16 @@ export default function PortalSat() {
     const nextQuery = params.toString();
     setLocation(nextQuery ? `${PORTAL_SAT_PURCHASE_HREF}?${nextQuery}` : PORTAL_SAT_PURCHASE_HREF, { replace: true });
   }, [location, setLocation]);
+
+  useEffect(() => {
+    if (userLoading || dashboard.isLoading) return;
+    if (typeof window === "undefined") return;
+    if (window.location.hash !== `#${PORTAL_BOOKING_SECTION_ID}`) return;
+    const timer = window.setTimeout(() => {
+      scrollToPortalBooking();
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [dashboard.isLoading, userLoading]);
 
   useEffect(() => {
     if (userLoading || dashboard.isLoading) return;
@@ -248,6 +376,40 @@ export default function PortalSat() {
       cancelled = true;
     };
   }, [collegeConsulting, dashboard.isLoading, userLoading]);
+
+  useEffect(() => {
+    if (userLoading || dashboard.isLoading) return;
+    let cancelled = false;
+    fetch(apiPath(collegeConsulting ? "/api/credits?service=college-consulting" : "/api/credits"))
+      .then(async (response) => {
+        if (!response.ok) throw new Error("credits");
+        return response.json() as Promise<{
+          tutorBalances?: Array<{ tutorKey?: string; name?: string; hours?: number }>;
+          unassignedHours?: number;
+        }>;
+      })
+      .then((data) => {
+        if (cancelled) return;
+        const balances = Array.isArray(data.tutorBalances)
+          ? data.tutorBalances.flatMap((row) => {
+              const hours = asCreditHours(row.hours);
+              if (!row.tutorKey || !row.name || hours === null) return [];
+              return [{ tutorKey: row.tutorKey, name: row.name, hours }];
+            })
+          : [];
+        setTutorCreditBalances(balances);
+        setUnassignedCreditHours(asCreditHours(data.unassignedHours) ?? 0);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTutorCreditBalances([]);
+          setUnassignedCreditHours(0);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [collegeConsulting, dashboard.isLoading, userLoading, ledgerHours]);
 
   useEffect(() => {
     if (!awaitingWebhook || dashboard.isLoading || !dashboard.data || baselineHours !== null) return;
@@ -366,7 +528,7 @@ export default function PortalSat() {
         <Card>
           <CardHeader>
             <CardTitle className="text-2xl">
-              {tutorDenied ? PORTAL_SAT_TUTOR_DENIED_TITLE : "SAT book and pay is unavailable"}
+              {tutorDenied ? PORTAL_SAT_TUTOR_DENIED_TITLE : "Book sessions is unavailable"}
             </CardTitle>
             <CardDescription>
               {tutorDenied
@@ -406,9 +568,7 @@ export default function PortalSat() {
   const paymentBanner = paymentBannerState
     ? paymentCreditBannerCopy(paymentBannerState, remainingHours, { usedHours })
     : null;
-  const sophiaSat =
-    currentUser?.id === SOPHIA_SLEIMAN_SAT_USER_ID ||
-    dashboard.data?.user?.id === SOPHIA_SLEIMAN_SAT_USER_ID;
+  const bookingSectionTitle = "Book Here";
   const upcomingSat = uniqueListedSessions(
     (dashboard.data?.upcomingSessions ?? []).filter((session) => {
       if (!isLiveListedSession(session)) return false;
@@ -417,8 +577,6 @@ export default function PortalSat() {
       return subject.startsWith("sat") || /sat/i.test(session.title);
     }),
   );
-  const upcomingSatList = collapsedListedSessions(upcomingSat, showAllUpcoming);
-
   const startCheckout = (productId: string) => {
     setCheckoutMessage("");
     setWiseOrder(null);
@@ -528,17 +686,13 @@ export default function PortalSat() {
       <div>
         <p className="mb-2 text-sm font-medium text-primary">Client portal</p>
         <h1 className="text-3xl font-bold tracking-tight">
-          {collegeConsulting ? "College Consulting" : "SAT book and pay"}
+          {collegeConsulting ? "College Consulting" : "Book sessions"}
         </h1>
-        <p className="mt-1 text-muted-foreground">
-          {collegeConsulting
-            ? "Credits appear only after a verified Stripe payment. Open times follow that tutor’s calendar and booking notice."
-            : sophiaSat
-              ? "Pick a tutor, a length, and an open time, then pay for that exact session and come back booked. Credits appear only after a verified Stripe payment. Open times come from the tutor’s Google Calendar."
-              : samaTrial
-                ? "Purchase prepaid hours and book Nika, Xavier, or Eunice without leaving the portal. Credits appear only after a verified Stripe payment. Open times come from the tutor’s Google Calendar."
-                : "Purchase prepaid hours and book Eunice or Xavier without leaving the portal. Credits appear only after a verified Stripe payment. Open times come from the tutor’s Google Calendar."}
-        </p>
+        {collegeConsulting ? (
+          <p className="mt-1 text-muted-foreground">
+            Credits appear only after a verified Stripe payment. Open times follow that tutor’s calendar and booking notice.
+          </p>
+        ) : null}
         {samaTrial ? (
           <p className="mt-3 text-sm">
             <Link
@@ -626,102 +780,83 @@ export default function PortalSat() {
 
       <Card data-testid="portal-sat-upcoming">
         <CardHeader>
-          <CardTitle>
-            {collegeConsulting ? "Upcoming College Consulting sessions" : "Upcoming SAT sessions"}
-          </CardTitle>
-          <CardDescription>
-            {collegeConsulting
-              ? "Booked College Consulting meetings that belong to this client stay in the portal."
-              : "Booked SAT meetings that belong to this client stay in the portal."}
-          </CardDescription>
+          <CardTitle>Upcoming sessions</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
-          {upcomingSat.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              {collegeConsulting
-                ? "No upcoming College Consulting sessions are on this account yet."
-                : "No upcoming SAT sessions are on this account yet."}
-            </p>
-          ) : (
-            <>
-              {upcomingSatList.visible.map((session) => (
-                <div key={session.id} className="rounded-xl border p-3 text-sm" data-testid={`portal-sat-upcoming-${session.id}`}>
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div>
-                      <p className="font-medium">{session.title}</p>
-                      <p className="mt-1 text-muted-foreground">
-                        {formatSessionDateTime(
-                          withDisplayTimezone(session, optionalClientTimezone(currentUser?.timezone)),
-                        )}
-                        {session.tutor?.name ? ` · ${session.tutor.name}` : ""}
-                      </p>
-                    </div>
-                    {canCancelOrRescheduleSession(session) ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="rounded-full"
-                        data-testid={`button-portal-sat-change-time-${session.id}`}
-                        onClick={() => {
-                          window.dispatchEvent(
-                            new CustomEvent(PORTAL_BEGIN_RESCHEDULE_EVENT, {
-                              detail: { sessionId: session.id },
-                            }),
-                          );
-                          document
-                            .getElementById(PORTAL_BOOKING_SECTION_ID)
-                            ?.scrollIntoView({ behavior: "smooth", block: "start" });
-                        }}
-                      >
-                        <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Change time
-                      </Button>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">Past sessions cannot be cancelled or rescheduled.</p>
-                    )}
-                  </div>
-                </div>
-              ))}
-              <SessionListDisclosure
-                canToggle={upcomingSatList.canToggle}
-                expanded={showAllUpcoming}
-                onToggle={() => setShowAllUpcoming((value) => !value)}
-              />
-            </>
-          )}
+        <CardContent>
+          <BookingCard
+            variant="sessions"
+            collegeConsulting={collegeConsulting}
+            consultingCatalog={samaTrial && collegeConsulting}
+            hideTitle
+            initialRemainingHours={remainingHours}
+            initialPurchasedHours={purchasedHours}
+            fallbackSessions={upcomingSat}
+          />
         </CardContent>
       </Card>
 
-          {collegeConsulting ? (
-            <EssayEditingOffer products={products.filter((product) => isEssayProductSlug(product.slug))} />
-          ) : null}
-          {collegeConsulting ? <EssayRequestsPanel mode="client" /> : null}
-          <Card data-testid="portal-sat-purchase">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                <WalletCards className="h-5 w-5 text-primary" /> {collegeConsulting ? "Purchase College Consulting hours" : "Purchase SAT hours"}
-              </CardTitle>
-              <CardDescription>
-                {collegeConsulting
-                  ? "Card details stay on Stripe Checkout."
-                  : "Choose a single session or a 10-session package for each tutor. Card details stay on Stripe Checkout. Wise payments add credits after they clear."}
-              </CardDescription>
-            </CardHeader>
+          <CollapsibleBookingSection collapsed title={bookingSectionTitle}>
+            <div className="space-y-3">
+            <CollapsiblePurchaseSection
+              testId="portal-sat-remaining-credits"
+              title="Remaining credits"
+            >
+              <div className="space-y-3" data-testid="portal-sat-remaining-credits-breakdown">
+                {(tutorCreditBalances.length > 0
+                  ? tutorCreditBalances
+                  : collegeConsulting
+                    ? (dashboard.data?.credits.collegeConsultingTutors ?? []).map((tutor) => ({
+                        tutorKey: tutor.tutorKey,
+                        name: tutor.name,
+                        hours: tutor.prepaidHours,
+                      }))
+                    : []
+                ).map((tutor) => (
+                  <div
+                    key={tutor.tutorKey}
+                    className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3"
+                    data-testid={`portal-sat-remaining-credits-${tutor.tutorKey}`}
+                  >
+                    <p className="font-medium">{tutor.name}</p>
+                    <p className="text-sm text-muted-foreground">
+                      <span className="font-semibold text-foreground">{formatPrepaidCreditCount(tutor.hours)}</span>
+                      {" "}
+                      credit{formatPrepaidCreditCount(tutor.hours) === "1" ? "" : "s"}
+                    </p>
+                  </div>
+                ))}
+                {unassignedCreditHours > 0 ? (
+                  <div
+                    className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3"
+                    data-testid="portal-sat-remaining-credits-unassigned"
+                  >
+                    <p className="font-medium">Unassigned prepaid credits</p>
+                    <p className="text-sm text-muted-foreground">
+                      <span className="font-semibold text-foreground">{formatPrepaidCreditCount(unassignedCreditHours)}</span>
+                      {" "}
+                      credit{formatPrepaidCreditCount(unassignedCreditHours) === "1" ? "" : "s"}
+                    </p>
+                  </div>
+                ) : null}
+                <div
+                  className="flex items-center justify-between gap-3 rounded-xl bg-muted/50 px-4 py-3"
+                  data-testid="portal-sat-remaining-credits-total"
+                >
+                  <p className="font-semibold">Total remaining</p>
+                  <p className="text-sm">
+                    <span className="font-semibold">{formatPrepaidCreditCount(remainingHours)}</span>
+                    {" "}
+                    credit{formatPrepaidCreditCount(remainingHours) === "1" ? "" : "s"}
+                  </p>
+                </div>
+              </div>
+            </CollapsiblePurchaseSection>
+            <CollapsiblePurchaseSection
+              testId="portal-sat-book-package"
+              title={collegeConsulting ? "Purchase College Consulting hours" : "Book a package"}
+            >
+            <Card data-testid="portal-sat-purchase">
             <CardContent className="space-y-4">
-              {!collegeConsulting ? (
-                <p className="text-sm text-muted-foreground" data-testid="portal-sat-rate-note">
-                  Standard 2027 rates apply to new purchases — save 10% with a 10-session package.
-                </p>
-              ) : null}
-              <p className="text-sm text-muted-foreground">
-                Remaining credits:{" "}
-                <span className="font-semibold text-foreground">{remainingHours}</span>
-                {remainingHours <= 0 && purchasedHours > 0 && upcomingSat.length > 0
-                  ? " — prepaid hour reserved on a booked session"
-                  : remainingHours > 0
-                    ? " — ready to book below"
-                    : ""}
-              </p>
               {loadingProducts ? <Skeleton className="h-40 rounded-xl" /> : null}
               {productError ? (
                 <p className="text-sm text-destructive">
@@ -792,8 +927,11 @@ export default function PortalSat() {
               ) : (
                 <div className="space-y-5">
                   {products.filter((product) => SAT_HYBRID_SLUG.test(product.slug)).length > 0 ? (
-                    <div className="space-y-3" data-testid="portal-sat-hybrid-packages">
-                      <h3 className="font-semibold">Complete SAT hybrid packages</h3>
+                    <CollapsiblePurchaseSection
+                      testId="portal-sat-hybrid-packages"
+                      title="Complete SAT hybrid packages"
+                      subtitle="Two-tutor 10-session packages with 10% off."
+                    >
                       <div className="grid gap-3 md:grid-cols-2">
                         {products
                           .filter((product) => SAT_HYBRID_SLUG.test(product.slug))
@@ -818,6 +956,10 @@ export default function PortalSat() {
                                 Regular {formatUsd((product as Product & { regularPriceCents?: number }).regularPriceCents ?? product.totalPriceCents)}
                                 {" · "}save {formatUsd((product as Product & { savingsCents?: number }).savingsCents ?? 0)} with 10% off
                               </p>
+                              <CheckoutFeeCompare
+                                subtotalCents={product.totalPriceCents}
+                                testId={`portal-sat-fee-compare-${product.id}`}
+                              />
                               <div className="mt-4 grid gap-2">
                                 <Button
                                   className="w-full"
@@ -836,13 +978,13 @@ export default function PortalSat() {
                                   disabled={checkout.isPending || Boolean(wiseBusyProductId)}
                                   onClick={() => void startWiseCheckout(product.id)}
                                 >
-                                  {wiseBusyProductId === product.id ? "Creating Wise order…" : "Pay with Wise"}
+                                  <WisePayLabel busy={wiseBusyProductId === product.id} />
                                 </Button>
                               </div>
                             </div>
                           ))}
                       </div>
-                    </div>
+                    </CollapsiblePurchaseSection>
                   ) : null}
                   {(() => {
                     const tutorChoices = products
@@ -861,11 +1003,11 @@ export default function PortalSat() {
                     ];
                     const quote = customPackageQuote(products, allocations);
                     return (
-                      <div className="space-y-3 rounded-xl border p-4" data-testid="portal-sat-custom-package">
-                        <h3 className="font-semibold">Customize your package</h3>
-                        <p className="text-sm text-muted-foreground">
-                          Working with multiple tutors? Choose how many sessions you'd like with each tutor.
-                        </p>
+                      <CollapsiblePurchaseSection
+                        testId="portal-sat-custom-package"
+                        title="Customize your package"
+                        subtitle="Working with multiple tutors? Choose how many sessions you'd like with each tutor."
+                      >
                         <div className="grid gap-3 md:grid-cols-2">
                           <SpecialtyTags tutorKey={tutorOne} testId="portal-sat-custom-tags-one" />
                           <SpecialtyTags tutorKey={tutorTwo} testId="portal-sat-custom-tags-two" />
@@ -933,6 +1075,10 @@ export default function PortalSat() {
                             <p>Regular price: {formatUsd(quote.regularPriceCents)}</p>
                             <p>Package discount (10%): −{formatUsd(quote.savingsCents)}</p>
                             <p className="font-semibold">Total: {formatUsd(quote.packagePriceCents)}</p>
+                            <CheckoutFeeCompare
+                              subtotalCents={quote.packagePriceCents}
+                              testId="portal-sat-custom-fee-compare"
+                            />
                           </div>
                         ) : (
                           <p className="text-sm text-destructive">Choose two different tutors and 10 sessions total.</p>
@@ -951,15 +1097,19 @@ export default function PortalSat() {
                             data-testid="button-custom-package-wise"
                             onClick={() => quote && void startWiseCheckout("custom-package", { allocations })}
                           >
-                            Pay with Wise
+                            <WisePayLabel busy={Boolean(wiseBusyProductId)} />
                           </Button>
                         </div>
-                      </div>
+                      </CollapsiblePurchaseSection>
                     );
                   })()}
                   {Array.from(
                     products
-                      .filter((product) => !isEssayProductSlug(product.slug) && !SAT_HYBRID_SLUG.test(product.slug))
+                      .filter((product) =>
+                        !isEssayProductSlug(product.slug) &&
+                        !SAT_HYBRID_SLUG.test(product.slug) &&
+                        !/-(90|120)$/.test(product.slug),
+                      )
                       .reduce((groups, product) => {
                         const key = satTutorKeyFromSlug(product.slug) ?? product.slug;
                         const current = groups.get(key) ?? [];
@@ -969,17 +1119,23 @@ export default function PortalSat() {
                       }, new Map<string, Product[]>()),
                   ).map(([groupKey, groupProducts]) => {
                     const sorted = [...groupProducts].sort((left, right) => left.durationHours - right.durationHours);
-                    const tutorLabel = satTutorKeyFromSlug(sorted[0]?.slug ?? "")
+                    const tutorKey = satTutorKeyFromSlug(sorted[0]?.slug ?? "");
+                    const tutorLabel = tutorKey
                       ? sorted[0]!.name.replace(/^SAT .* with /, "")
-                      : null;
+                      : sorted[0]?.name ?? "SAT hours";
+                    const hourProduct = sorted.find((product) => product.durationHours === 1) ?? sorted[0];
                     return (
-                      <div key={groupKey} className="space-y-3" data-testid={`portal-sat-tutor-${groupKey}`}>
-                        {tutorLabel ? <h3 className="font-semibold">{tutorLabel}</h3> : null}
-                        {satTutorKeyFromSlug(sorted[0]?.slug ?? "") ? (
-                          <SpecialtyTags
-                            tutorKey={satTutorKeyFromSlug(sorted[0]?.slug ?? "")!}
-                            testId={`portal-sat-tutor-tags-${groupKey}`}
-                          />
+                      <CollapsiblePurchaseSection
+                        key={groupKey}
+                        testId={`portal-sat-tutor-${groupKey}`}
+                        title={tutorLabel}
+                        tutorKey={tutorKey}
+                        hourlyRateCents={hourProduct?.effectiveHourlyRateCents ?? hourProduct?.totalPriceCents}
+                      >
+                        {hourProduct?.effectiveHourlyRateCents || hourProduct?.totalPriceCents ? (
+                          <p className="mb-3 text-sm text-muted-foreground">
+                            {formatUsd(hourProduct.effectiveHourlyRateCents ?? hourProduct.totalPriceCents)}/hr
+                          </p>
                         ) : null}
                         <div className="grid gap-3 md:grid-cols-2">
                           {sorted.map((product) => {
@@ -1003,6 +1159,15 @@ export default function PortalSat() {
                                     {formatUsd(product.effectiveHourlyRateCents)}/hr · {formatUsd(product.totalPriceCents)} for 10 hours
                                   </p>
                                 ) : null}
+                                {kind === "five" ? (
+                                  <p className="mt-1 text-sm text-muted-foreground">
+                                    {formatUsd(product.effectiveHourlyRateCents)}/hr · {formatUsd(product.totalPriceCents)} for 5 hours
+                                  </p>
+                                ) : null}
+                                <CheckoutFeeCompare
+                                  subtotalCents={product.totalPriceCents}
+                                  testId={`portal-sat-fee-compare-${product.id}`}
+                                />
                                 <div className="mt-4 grid gap-2">
                                   <Button
                                     className="w-full"
@@ -1021,14 +1186,14 @@ export default function PortalSat() {
                                     disabled={checkout.isPending || Boolean(wiseBusyProductId)}
                                     onClick={() => void startWiseCheckout(product.id)}
                                   >
-                                    {wiseBusyProductId === product.id ? "Creating Wise order…" : "Pay with Wise"}
+                                    <WisePayLabel busy={wiseBusyProductId === product.id} />
                                   </Button>
                                 </div>
                               </div>
                             );
                           })}
                         </div>
-                      </div>
+                      </CollapsiblePurchaseSection>
                     );
                   })}
                 </div>
@@ -1038,13 +1203,29 @@ export default function PortalSat() {
               ) : null}
             </CardContent>
           </Card>
-          <BookingCard
-            collegeConsulting={collegeConsulting}
-            consultingCatalog={samaTrial && collegeConsulting}
-            initialRemainingHours={remainingHours}
-            initialPurchasedHours={purchasedHours}
-            fallbackSessions={upcomingSat}
-          />
+            </CollapsiblePurchaseSection>
+            <CollapsiblePurchaseSection
+              testId="portal-sat-book-tutor"
+              title={collegeConsulting ? "Book a College Consulting session" : "Book a tutor"}
+              openOnBookTutorJump
+            >
+            <BookingCard
+              collegeConsulting={collegeConsulting}
+              consultingCatalog={samaTrial && collegeConsulting}
+              hideTitle
+              hideBookedSessions
+              initialRemainingHours={remainingHours}
+              initialPurchasedHours={purchasedHours}
+              fallbackSessions={upcomingSat}
+            />
+            </CollapsiblePurchaseSection>
+            </div>
+          </CollapsibleBookingSection>
+
+          {collegeConsulting ? (
+            <EssayEditingOffer products={products.filter((product) => isEssayProductSlug(product.slug))} />
+          ) : null}
+          {collegeConsulting ? <EssayRequestsPanel mode="client" /> : null}
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { PORTAL_SAT_PURCHASE_HREF, SOPHIA_SLEIMAN_SAT_USER_ID } from "@/lib/portal-sat";
+
+const MICHELLE_MAKAREM_USER_ID = "b21bc32a-82c3-4252-a702-daa3fcdd23af";
 import {
   PAYMENT_CONFIRMING_TITLE,
   PAYMENT_GRANTED_TITLE,
@@ -28,6 +30,7 @@ const mocks = vi.hoisted(() => ({
         remainingHours: 0,
         purchasedHours: 0,
         usedHours: 0,
+        collegeConsultingTutors: [] as Array<{ tutorKey: string; name: string; prepaidHours: number }>,
       },
       user: { role: "student", id: "student-1", displayName: "Michelle" },
       upcomingSessions: [
@@ -76,7 +79,29 @@ vi.mock("@workspace/api-client-react", () => ({
   useGetDashboard: () => mocks.dashboard,
   useCreatePaymentCheckout: () => ({ mutate: vi.fn(), isPending: false }),
   useListBookingTutors: () => ({ data: [], isLoading: false }),
-  useListBookingSessions: () => ({ data: [], isLoading: false }),
+  useListBookingSessions: () => ({
+    data: mocks.dashboard.data.upcomingSessions
+      .filter((session) => {
+        const subject = session.subject?.toLowerCase() ?? "";
+        if (mocks.dashboard.data.credits.selfServeCollegeConsulting) {
+          return subject === "college consulting";
+        }
+        return subject.startsWith("sat") || /sat/i.test(session.title);
+      })
+      .map((session) => ({
+      id: session.id,
+      title: session.title,
+      dateTime: session.dateTime,
+      timezone: session.timezone,
+      durationMinutes: session.durationMinutes,
+      bookingStatus: "bookingStatus" in session ? session.bookingStatus : "confirmed",
+      tutorName: session.tutor?.name ?? null,
+      tutorProfileId: null,
+      meetingUrl: null,
+      calendarEventUrl: null,
+    })),
+    isLoading: false,
+  }),
   useGetBookingAvailability: () => ({ data: null, isLoading: false }),
   useCreateBookingSession: () => ({ mutate: vi.fn(), isPending: false }),
   useCancelBookingSession: () => ({ mutate: vi.fn(), isPending: false }),
@@ -114,6 +139,7 @@ afterEach(() => {
   mocks.currentUser.data = { role: "student", id: undefined };
   mocks.currentUser.isLoading = false;
   mocks.dashboard.data.user = { role: "student", id: "student-1", displayName: "Michelle" };
+  window.location.hash = "";
   vi.unstubAllGlobals();
 });
 
@@ -129,6 +155,13 @@ beforeEach(() => {
             remainingHours: mocks.remainingHours,
             purchasedHours: mocks.purchasedHours,
             usedHours: mocks.usedHours,
+            tutorBalances: [
+              { tutorKey: "eunice", name: "Eunice", hours: 1 },
+              { tutorKey: "nika", name: "Nika", hours: 0 },
+              { tutorKey: "sophia-lamas", name: "Sophia", hours: 0 },
+              { tutorKey: "xavier", name: "Xavier", hours: 2 },
+            ],
+            unassignedHours: 0.5,
           }),
         };
       }
@@ -160,10 +193,10 @@ beforeEach(() => {
             id: "prod-eunice-60",
             slug: "sat-eunice-60",
             name: "SAT 1 hour with Eunice",
-            description: "One prepaid 60-minute SAT tutoring credit with Eunice at $130/hour.",
+            description: "One prepaid 60-minute SAT tutoring credit with Eunice at $150/hour.",
             durationHours: 1,
-            totalPriceCents: 13000,
-            effectiveHourlyRateCents: 13000,
+            totalPriceCents: 15000,
+            effectiveHourlyRateCents: 15000,
           },
           {
             id: "prod-xavier-60",
@@ -172,6 +205,15 @@ beforeEach(() => {
             description: "One prepaid 60-minute SAT tutoring credit with Xavier at $200/hour.",
             durationHours: 1,
             totalPriceCents: 20000,
+            effectiveHourlyRateCents: 20000,
+          },
+          {
+            id: "prod-xavier-5",
+            slug: "sat-xavier-5",
+            name: "SAT 5-hour pack with Xavier",
+            description: "Five prepaid SAT tutoring hours with Xavier at $200/hour.",
+            durationHours: 5,
+            totalPriceCents: 100000,
             effectiveHourlyRateCents: 20000,
           },
           {
@@ -184,15 +226,53 @@ beforeEach(() => {
             effectiveHourlyRateCents: 18000,
           },
           {
+            id: "prod-xavier-90",
+            slug: "sat-xavier-90",
+            name: "SAT 1.5 hours with Xavier",
+            description: "One prepaid 90-minute SAT tutoring credit with Xavier.",
+            durationHours: 1.5,
+            totalPriceCents: 30000,
+            effectiveHourlyRateCents: 20000,
+          },
+          {
+            id: "prod-eunice-120",
+            slug: "sat-eunice-120",
+            name: "SAT 2 hours with Eunice",
+            description: "One prepaid 120-minute SAT tutoring credit with Eunice.",
+            durationHours: 2,
+            totalPriceCents: 30000,
+            effectiveHourlyRateCents: 15000,
+          },
+          {
+            id: "prod-sophia-60",
+            slug: "sat-sophia-lamas-60",
+            name: "SAT 1 hour with Sophia",
+            description: "One prepaid 60-minute SAT tutoring credit with Sophia at $180/hour.",
+            durationHours: 1,
+            totalPriceCents: 18000,
+            effectiveHourlyRateCents: 18000,
+          },
+          {
             id: "prod-hybrid-eunice",
             slug: "sat-complete-xavier-eunice-10",
             name: "Complete SAT (6 Xavier + 4 Eunice)",
             description: "Ten prepaid SAT sessions: 6 Xavier + 4 Eunice. Save 10% with this hybrid package.",
             durationHours: 10,
-            totalPriceCents: 154800,
-            effectiveHourlyRateCents: 15480,
-            regularPriceCents: 172000,
-            savingsCents: 17200,
+            totalPriceCents: 162000,
+            effectiveHourlyRateCents: 16200,
+            regularPriceCents: 180000,
+            savingsCents: 18000,
+          },
+          {
+            id: "prod-hybrid-sophia",
+            slug: "sat-complete-xavier-sophia-10",
+            name: "Complete SAT (6 Xavier + 4 Sophia)",
+            description: "Ten prepaid SAT sessions: 6 Xavier + 4 Sophia. Save 10% with this hybrid package.",
+            durationHours: 10,
+            totalPriceCents: 172800,
+            effectiveHourlyRateCents: 17280,
+            regularPriceCents: 192000,
+            savingsCents: 19200,
           },
         ],
       };
@@ -211,11 +291,15 @@ describe("portal SAT book/pay", () => {
 
     render(<PortalSat />);
 
-    expect(screen.getByRole("heading", { name: "SAT book and pay" })).toBeTruthy();
-    expect(screen.getByText(/pay for that exact session and come back booked/i)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Book sessions" })).toBeTruthy();
+    expect(screen.queryByText(/pay for that exact session and come back booked/i)).toBeNull();
+    expect(screen.queryByText(/Purchase prepaid hours and book/i)).toBeNull();
     const pageText = screen.getByTestId("portal-sat-page").textContent ?? "";
-    expect(pageText.indexOf("Upcoming SAT sessions")).toBeLessThan(pageText.indexOf("Purchase SAT hours"));
-    expect(pageText.indexOf("Purchase SAT hours")).toBeLessThan(pageText.indexOf("Book a prepaid SAT session"));
+    expect(pageText.indexOf("Upcoming sessions")).toBeLessThan(pageText.indexOf("Book Here"));
+    expect(pageText.indexOf("Book sessions")).toBeLessThan(pageText.indexOf("Book a package"));
+    expect(pageText.indexOf("Remaining credits")).toBeLessThan(pageText.indexOf("Book a package"));
+    expect(pageText.indexOf("Book a package")).toBeLessThan(pageText.indexOf("Book a tutor"));
+    expect(screen.queryByText("Purchase SAT hours")).toBeNull();
     expect(screen.queryByText("Essay editing with Nika")).toBeNull();
     expect(screen.queryByTestId("portal-essay-editing")).toBeNull();
     expect(screen.queryByText("College Consulting")).toBeNull();
@@ -230,29 +314,50 @@ describe("portal SAT book/pay", () => {
   test("keeps purchase and booking inside the portal shell", async () => {
     render(<PortalSat />);
     expect(screen.getByTestId("portal-sat-page")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "SAT book and pay" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Book sessions" })).toBeTruthy();
     expect(screen.queryByText(/hourly rate/i)).toBeNull();
     expect(screen.queryByText(/Hours stay with the tutor/i)).toBeNull();
+    expect(screen.getByTestId("collapsible-booking-section")).toBeTruthy();
     expect(screen.getByTestId("portal-sat-purchase")).toBeTruthy();
+    expect(screen.getByTestId("portal-sat-book-package-toggle").textContent).toMatch(/Book a package/);
+    expect(screen.queryByText("Purchase SAT hours")).toBeNull();
     expect(await screen.findByTestId("portal-sat-offer-prod-1")).toBeTruthy();
     expect(screen.getByTestId("portal-sat-offer-prod-1").textContent).toContain("Single SAT session");
     expect(screen.getByTestId("portal-sat-offer-prod-1").textContent).toContain("$130");
     expect(screen.getByTestId("portal-sat-offer-prod-1").textContent).toContain("1 credit");
     expect(screen.getByTestId("portal-sat-offer-prod-10").textContent).toContain("$1,300");
     expect(screen.getByTestId("portal-sat-offer-prod-10").textContent).toContain("10 credits");
-    expect(screen.getByTestId("portal-sat-rate-note").textContent).toMatch(/Standard 2027 rates apply/);
+    expect(screen.queryByTestId("portal-sat-rate-note")).toBeNull();
+    expect(screen.queryByTestId("portal-sat-package-credits")).toBeNull();
+    expect(screen.queryByTestId("portal-sat-tutor-credits")).toBeNull();
+    expect(screen.getByTestId("portal-sat-remaining-credits-toggle").textContent).toMatch(/Remaining credits/);
+    expect(screen.getByTestId("portal-sat-remaining-credits-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("portal-sat-offer-prod-eunice-60").textContent).toContain("$150");
     expect(screen.getByTestId("portal-sat-offer-prod-xavier-60").textContent).toContain("Single Session");
+    expect(screen.getByTestId("portal-sat-offer-prod-xavier-5").textContent).toContain("5-Hour Pack");
+    expect(screen.getByTestId("portal-sat-offer-prod-xavier-5").textContent).toContain("$1,000");
     expect(screen.getByTestId("portal-sat-offer-prod-xavier-10").textContent).toContain("10-Session Package (Save 10%)");
     expect(screen.getByTestId("portal-sat-offer-prod-xavier-10").textContent).toContain("$1,800");
     expect(screen.getByTestId("portal-sat-offer-tags-prod-xavier-10").textContent).toContain("SAT Math");
-    expect(screen.getByTestId("portal-sat-tutor-tags-xavier").textContent).toContain("SAT Math");
+    expect(screen.getByTestId("portal-sat-offer-tags-prod-xavier-10").textContent).toContain("College Counseling");
+    expect(screen.getByTestId("portal-sat-tutor-xavier-tags").textContent).toContain("SAT Math");
+    expect(screen.getByTestId("portal-sat-tutor-xavier-tags").textContent).toContain("College Counseling");
+    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-tags").textContent).toContain("SAT English");
     expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-eunice").textContent).toContain("SAT Math");
+    expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-eunice").textContent).toContain("College Counseling");
     expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-eunice").textContent).toContain("SAT English");
+    expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-sophia").textContent).toContain("SAT Math");
+    expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-sophia").textContent).toContain("College Counseling");
+    expect(screen.getByTestId("portal-sat-hybrid-tags-prod-hybrid-sophia").textContent).toContain("SAT English");
     expect(screen.getByTestId("portal-sat-custom-tags-one").textContent).toMatch(/SAT Math|SAT English/);
     expect(screen.getByTestId("button-portal-sat-checkout-prod-xavier-60").textContent).toContain("Pay by Card (Stripe)");
-    expect(screen.getByTestId("button-portal-sat-wise-prod-xavier-10").textContent).toContain("Pay with Wise");
+    expect(screen.getByTestId("button-portal-sat-wise-prod-xavier-10").textContent).toContain("Pay with Wise · $0 fees");
+    expect(screen.getByTestId("portal-sat-fee-compare-prod-xavier-60").textContent).toMatch(/Wise:.*\$0 fees/);
+    expect(screen.getByTestId("portal-sat-fee-compare-prod-xavier-60").textContent).toMatch(/Card \(Stripe\)/);
+    expect(screen.queryByText("SAT 1.5 hours with Xavier")).toBeNull();
+    expect(screen.queryByText("SAT 2 hours with Eunice")).toBeNull();
     expect(screen.getByTestId("portal-sat-hybrid-packages").textContent).toContain("Complete SAT (6 Xavier + 4 Eunice)");
-    expect(screen.getByTestId("portal-sat-offer-prod-hybrid-eunice").textContent).toContain("$1,548");
+    expect(screen.getByTestId("portal-sat-offer-prod-hybrid-eunice").textContent).toContain("$1,620");
     expect(screen.getByTestId("portal-sat-custom-package").textContent).toContain("Customize your package");
     expect(screen.getByTestId("portal-sat-custom-package").textContent).toMatch(
       /Working with multiple tutors/,
@@ -261,14 +366,14 @@ describe("portal SAT book/pay", () => {
     fireEvent.change(screen.getByTestId("select-custom-tutor-two"), { target: { value: "eunice" } });
     fireEvent.change(screen.getByTestId("input-custom-hours-one"), { target: { value: "6" } });
     fireEvent.change(screen.getByTestId("input-custom-hours-two"), { target: { value: "4" } });
-    expect(screen.getByTestId("portal-sat-custom-quote").textContent).toContain("$1,548");
+    expect(screen.getByTestId("portal-sat-custom-quote").textContent).toContain("$1,620");
     expect(screen.queryByTestId("portal-sat-offer-prod-test")).toBeNull();
     expect(screen.queryByText(/^test$/)).toBeNull();
     expect(screen.getByTestId("portal-sat-upcoming")).toBeTruthy();
     expect(screen.getByTestId("portal-sat-upcoming-sat-1").textContent).toContain("Michelle’s SAT Session with Xavier");
     expect(screen.getByTestId("button-portal-sat-change-time-sat-1")).toBeTruthy();
-    expect(screen.getByTestId("portal-sat-upcoming-sat-1").textContent).toMatch(/12:00–1:00 PM ET/);
-    expect(screen.getByTestId("portal-sat-upcoming-sat-tokyo").textContent).toMatch(/9:00–10:00 PM JST/);
+    expect(screen.getByTestId("portal-sat-upcoming-sat-1").textContent).toMatch(/4:00–5:00 PM UTC/);
+    expect(screen.getByTestId("portal-sat-upcoming-sat-tokyo").textContent).toMatch(/12:00–1:00 PM UTC/);
     expect(screen.queryByTestId("portal-sat-upcoming-sat-cancelled")).toBeNull();
     expect(screen.queryByText("Cancelled SAT Session")).toBeNull();
     expect(screen.queryByText("SAT capability test — Xavier")).toBeNull();
@@ -394,6 +499,7 @@ describe("portal SAT book/pay", () => {
     expect(screen.getByTestId("portal-sat-upcoming-tokyo-2027-10-16")).toBeTruthy();
     expect(screen.queryByTestId("portal-sat-upcoming-eastern-2027-10-02")).toBeNull();
     expect(screen.queryByTestId("portal-sat-upcoming-tokyo-2027-10-23")).toBeNull();
+    expect(screen.getByTestId("portal-sat-upcoming").querySelector("[data-testid='session-list-show-more']")).toBeTruthy();
     fireEvent.click(within(screen.getByTestId("portal-sat-upcoming")).getByTestId("session-list-show-more"));
     expect(screen.getByTestId("portal-sat-upcoming-tokyo-2027-10-23")).toBeTruthy();
     expect(screen.getByTestId("portal-sat-upcoming-tokyo-2027-10-30")).toBeTruthy();
@@ -455,7 +561,7 @@ describe("portal SAT book/pay", () => {
     mocks.dashboard.data.credits.twelveSessionPlan = true;
     render(<PortalSat />);
     expect(screen.getByTestId("portal-sat-access-denied")).toBeTruthy();
-    expect(screen.getByText("SAT book and pay is unavailable")).toBeTruthy();
+    expect(screen.getByText("Book sessions is unavailable")).toBeTruthy();
     expect(screen.queryByText(/billing is handled off-platform/i)).toBeNull();
     expect(screen.queryByText(/handled offline/i)).toBeNull();
     expect(screen.getByRole("link", { name: "Open curriculum" }).getAttribute("href")).toBe("/portal");
@@ -465,7 +571,133 @@ describe("portal SAT book/pay", () => {
     expect(screen.queryByRole("button", { name: /Change time/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /secure checkout/i })).toBeNull();
     expect(screen.queryByText("Book a prepaid SAT session")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "SAT book and pay" })).toBeNull();
+    expect(screen.queryByText("Book a tutor")).toBeNull();
+    expect(screen.queryByTestId("collapsible-booking-section")).toBeNull();
+    expect(screen.queryByText("Press to Book")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Book sessions" })).toBeNull();
+  });
+
+  test("keeps Press to Book collapsed and hides Book sessions until it is opened", async () => {
+    render(<PortalSat />);
+    const details = screen.getByTestId("collapsible-booking-section") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(screen.getByTestId("collapsible-booking-toggle").textContent).toBe("Press to Book");
+    expect(screen.getByTestId("portal-sat-upcoming")).toBeTruthy();
+    expect(details.contains(screen.getByTestId("portal-sat-purchase"))).toBe(true);
+    expect(screen.queryByText("Purchase SAT hours")).toBeNull();
+    fireEvent.click(screen.getByTestId("collapsible-booking-summary"));
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    expect(details.open).toBe(true);
+    expect(screen.getByTestId("portal-sat-book-package-toggle").textContent).toMatch(/Book a package/);
+    expect(screen.getByTestId("portal-sat-book-tutor-toggle").textContent).toMatch(/Book a tutor/);
+    expect(screen.getByTestId("portal-sat-remaining-credits-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("portal-sat-book-package-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("portal-sat-book-tutor-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("portal-sat-remaining-credits-panel").hasAttribute("hidden")).toBe(true);
+    expect(screen.getByTestId("portal-sat-book-package-panel").hasAttribute("hidden")).toBe(true);
+    expect(screen.getByTestId("portal-sat-book-tutor-panel").hasAttribute("hidden")).toBe(true);
+    expect(screen.queryByText("Book a prepaid SAT session")).toBeNull();
+    fireEvent.click(screen.getByTestId("portal-sat-book-package-toggle"));
+    expect(screen.getByTestId("portal-sat-book-package-toggle").getAttribute("aria-expanded")).toBe("true");
+    expect(await screen.findByTestId("portal-sat-hybrid-packages-toggle")).toBeTruthy();
+    expect(screen.getByTestId("portal-sat-hybrid-packages-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("portal-sat-custom-package-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("portal-sat-tutor-xavier-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("portal-sat-book-tutor-toggle").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  test("starts every purchase section collapsed and expands them independently", async () => {
+    render(<PortalSat />);
+    const details = screen.getByTestId("collapsible-booking-section") as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    fireEvent.click(screen.getByTestId("portal-sat-book-package-toggle"));
+    expect(await screen.findByTestId("portal-sat-hybrid-packages-toggle")).toBeTruthy();
+    const sections = [
+      "portal-sat-hybrid-packages",
+      "portal-sat-custom-package",
+      "portal-sat-tutor-xavier",
+      "portal-sat-tutor-eunice",
+      "portal-sat-tutor-sophia-lamas",
+    ];
+    for (const testId of sections) {
+      expect(screen.getByTestId(`${testId}-toggle`).getAttribute("aria-expanded")).toBe("false");
+      expect(screen.getByTestId(`${testId}-panel`).hasAttribute("hidden")).toBe(true);
+    }
+    expect(screen.getByTestId("portal-sat-tutor-xavier-toggle").textContent).toMatch(/Xavier/);
+    expect(screen.getByTestId("portal-sat-tutor-xavier-toggle").textContent).not.toMatch(/\$200\/hr/);
+    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle").textContent).toMatch(/Sophia/);
+    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle").textContent).not.toMatch(/\$180\/hr/);
+    expect(screen.getByTestId("portal-sat-tutor-eunice-toggle").textContent).not.toMatch(/\$150\/hr/);
+
+    fireEvent.click(screen.getByTestId("portal-sat-tutor-xavier-toggle"));
+    expect(screen.getByTestId("portal-sat-tutor-xavier-toggle").getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("portal-sat-tutor-xavier-panel").hasAttribute("hidden")).toBe(false);
+    expect(screen.getByTestId("portal-sat-tutor-xavier-panel").textContent).toMatch(/\$200\/hr/);
+    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("portal-sat-hybrid-packages-toggle").getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle"));
+    fireEvent.click(screen.getByTestId("portal-sat-hybrid-packages-toggle"));
+    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-toggle").getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("portal-sat-hybrid-packages-toggle").getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("portal-sat-custom-package-toggle").getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByTestId("portal-sat-tutor-xavier-tags").textContent).toContain("College Counseling");
+    expect(screen.getByTestId("portal-sat-tutor-sophia-lamas-tags").textContent).toContain("SAT English");
+  });
+
+  test("shows per-tutor remaining credits and hides the old floating credit lines", async () => {
+    mocks.remainingHours = 3.5;
+    mocks.dashboard.data.credits.remainingHours = 3.5;
+    render(<PortalSat />);
+    const details = screen.getByTestId("collapsible-booking-section") as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    expect(screen.queryByText(/Remaining credits:/)).toBeNull();
+    expect(screen.queryByText(/^\d+(\.\d+)? prepaid hours?$/i)).toBeNull();
+    fireEvent.click(screen.getByTestId("portal-sat-remaining-credits-toggle"));
+    expect(screen.getByTestId("portal-sat-remaining-credits-toggle").getAttribute("aria-expanded")).toBe("true");
+    await waitFor(() => {
+      expect(screen.getByTestId("portal-sat-remaining-credits-eunice").textContent).toMatch(/Eunice/);
+    });
+    expect(screen.getByTestId("portal-sat-remaining-credits-eunice").textContent).toMatch(/1 credit/);
+    expect(screen.getByTestId("portal-sat-remaining-credits-xavier").textContent).toMatch(/2 credits/);
+    expect(screen.getByTestId("portal-sat-remaining-credits-unassigned").textContent).toMatch(/0.5 credits/);
+    expect(screen.getByTestId("portal-sat-remaining-credits-total").textContent).toMatch(/3.5 credits/);
+    fireEvent.click(screen.getByTestId("portal-sat-book-tutor-toggle"));
+    expect(screen.queryByText(/^\d+(\.\d+)? prepaid hours?$/i)).toBeNull();
+    expect(screen.queryByTestId("portal-sat-tutor-credits")).toBeNull();
+  });
+
+  test("opens Michelle's collapsed booking section from Change time", () => {
+    mocks.currentUser.data = { role: "student", id: MICHELLE_MAKAREM_USER_ID };
+    mocks.dashboard.data.user = {
+      role: "student",
+      id: MICHELLE_MAKAREM_USER_ID,
+      displayName: "Michelle Makarem",
+    };
+    render(<PortalSat />);
+    const details = screen.getByTestId("collapsible-booking-section") as HTMLDetailsElement;
+    const booking = document.getElementById("booking-schedule")!;
+    booking.scrollIntoView = () => {};
+    expect(details.open).toBe(false);
+    expect(screen.getByTestId("portal-sat-book-tutor-toggle").getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(screen.getByTestId("button-portal-sat-change-time-sat-1"));
+    expect(details.open).toBe(true);
+    fireEvent(details, new Event("toggle"));
+    expect(screen.getByTestId("collapsible-booking-toggle").textContent).toBe("Hide");
+    expect(screen.getByTestId("portal-sat-book-tutor-toggle").getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByTestId("portal-sat-book-package-toggle").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  test("keeps every student's Press to Book section collapsed on /portal/sat", () => {
+    render(<PortalSat />);
+    const details = screen.getByTestId("collapsible-booking-section") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(screen.getByTestId("collapsible-booking-toggle").textContent).toBe("Press to Book");
+    expect(details.contains(screen.getByTestId("portal-sat-purchase"))).toBe(true);
+    expect(screen.queryByText("Purchase SAT hours")).toBeNull();
   });
 
   test("checkout return does not claim credits are ready while the ledger is still 0", async () => {
@@ -585,19 +817,18 @@ describe("portal SAT book/pay", () => {
     );
     render(<PortalSat />);
     expect(screen.getByRole("heading", { name: "College Consulting" })).toBeTruthy();
-    expect(screen.getByText("Upcoming College Consulting sessions")).toBeTruthy();
-    expect(screen.getByText("No upcoming College Consulting sessions are on this account yet.")).toBeTruthy();
+    expect(screen.getByText("Upcoming sessions")).toBeTruthy();
     expect(screen.queryByText(/Xavier is \$200\/hour/)).toBeNull();
     expect(screen.queryByText(/Eunice are \$130\/hour/)).toBeNull();
     expect(screen.queryByText(/Hours do not transfer/i)).toBeNull();
     expect(screen.queryByText(/hours stay on that tutor/i)).toBeNull();
     expect(screen.queryByText(/Each tutor keeps their own hours/i)).toBeNull();
-    expect(screen.getByText("Book a College Consulting session")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "SAT book and pay" })).toBeNull();
+    expect(screen.getByTestId("portal-sat-book-tutor-toggle").textContent).toMatch(/Book a College Consulting session/);
+    expect(screen.queryByRole("heading", { name: "Book sessions" })).toBeNull();
     expect(screen.queryByText("Upcoming SAT sessions")).toBeNull();
     expect(screen.queryByText("No upcoming SAT sessions are on this account yet.")).toBeNull();
     expect(screen.queryByText("Book a prepaid SAT session")).toBeNull();
-    expect(screen.queryByText("SAT book and pay is unavailable")).toBeNull();
+    expect(screen.queryByText("Book sessions is unavailable")).toBeNull();
     expect(screen.queryByText("SAT session")).toBeNull();
     expect(screen.queryByText("Michelle’s SAT Session with Xavier")).toBeNull();
     expect(await screen.findByText("College Consulting hour with Xavier")).toBeTruthy();
@@ -709,6 +940,10 @@ describe("portal SAT book/pay", () => {
     );
     const view = render(<PortalSat />);
     expect(screen.getByRole("heading", { name: "College Consulting" })).toBeTruthy();
+    const consultingDetails = screen.getByTestId("collapsible-booking-section") as HTMLDetailsElement;
+    consultingDetails.open = true;
+    fireEvent(consultingDetails, new Event("toggle"));
+    fireEvent.click(screen.getByTestId("portal-sat-book-package-toggle"));
     expect(await screen.findByText("College Consulting hour with Nika")).toBeTruthy();
     expect(screen.getAllByText("$100").length).toBeGreaterThan(0);
     expect(screen.getAllByText("$200").length).toBeGreaterThan(0);
@@ -726,7 +961,11 @@ describe("portal SAT book/pay", () => {
     urls.length = 0;
     mocks.location = "/portal/sat?flow=sat";
     render(<PortalSat />);
-    expect(screen.getByRole("heading", { name: "SAT book and pay" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Book sessions" })).toBeTruthy();
+    const satDetails = screen.getByTestId("collapsible-booking-section") as HTMLDetailsElement;
+    satDetails.open = true;
+    fireEvent(satDetails, new Event("toggle"));
+    fireEvent.click(screen.getByTestId("portal-sat-book-package-toggle"));
     expect(await screen.findByText("SAT hour with Eunice")).toBeTruthy();
     expect(screen.queryByText("College Consulting hour with Nika")).toBeNull();
     const consultingLink = screen.getByRole("link", { name: "Open College Consulting booking" });
