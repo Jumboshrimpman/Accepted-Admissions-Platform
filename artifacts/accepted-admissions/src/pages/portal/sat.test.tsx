@@ -261,7 +261,7 @@ describe("portal SAT book/pay", () => {
 
     render(<PortalSat />);
 
-    expect(screen.getByRole("heading", { name: "SAT book and pay" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Book sessions" })).toBeTruthy();
     expect(screen.getByText(/pay for that exact session and come back booked/i)).toBeTruthy();
     const pageText = screen.getByTestId("portal-sat-page").textContent ?? "";
     expect(pageText.indexOf("Upcoming SAT sessions")).toBeLessThan(pageText.indexOf("Press to Book"));
@@ -281,7 +281,7 @@ describe("portal SAT book/pay", () => {
   test("keeps purchase and booking inside the portal shell", async () => {
     render(<PortalSat />);
     expect(screen.getByTestId("portal-sat-page")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "SAT book and pay" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Book sessions" })).toBeTruthy();
     expect(screen.queryByText(/hourly rate/i)).toBeNull();
     expect(screen.queryByText(/Hours stay with the tutor/i)).toBeNull();
     expect(screen.getByTestId("collapsible-booking-section")).toBeTruthy();
@@ -524,7 +524,7 @@ describe("portal SAT book/pay", () => {
     mocks.dashboard.data.credits.twelveSessionPlan = true;
     render(<PortalSat />);
     expect(screen.getByTestId("portal-sat-access-denied")).toBeTruthy();
-    expect(screen.getByText("SAT book and pay is unavailable")).toBeTruthy();
+    expect(screen.getByText("Book sessions is unavailable")).toBeTruthy();
     expect(screen.queryByText(/billing is handled off-platform/i)).toBeNull();
     expect(screen.queryByText(/handled offline/i)).toBeNull();
     expect(screen.getByRole("link", { name: "Open curriculum" }).getAttribute("href")).toBe("/portal");
@@ -536,7 +536,7 @@ describe("portal SAT book/pay", () => {
     expect(screen.queryByText("Book a prepaid SAT session")).toBeNull();
     expect(screen.queryByTestId("collapsible-booking-section")).toBeNull();
     expect(screen.queryByText("Press to Book")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "SAT book and pay" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Book sessions" })).toBeNull();
   });
 
   test("keeps Press to Book collapsed and hides Book sessions until it is opened", async () => {
@@ -749,11 +749,11 @@ describe("portal SAT book/pay", () => {
     expect(screen.queryByText(/hours stay on that tutor/i)).toBeNull();
     expect(screen.queryByText(/Each tutor keeps their own hours/i)).toBeNull();
     expect(screen.getByText("Book a College Consulting session")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "SAT book and pay" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Book sessions" })).toBeNull();
     expect(screen.queryByText("Upcoming SAT sessions")).toBeNull();
     expect(screen.queryByText("No upcoming SAT sessions are on this account yet.")).toBeNull();
     expect(screen.queryByText("Book a prepaid SAT session")).toBeNull();
-    expect(screen.queryByText("SAT book and pay is unavailable")).toBeNull();
+    expect(screen.queryByText("Book sessions is unavailable")).toBeNull();
     expect(screen.queryByText("SAT session")).toBeNull();
     expect(screen.queryByText("Michelle’s SAT Session with Xavier")).toBeNull();
     expect(await screen.findByText("College Consulting hour with Xavier")).toBeTruthy();
@@ -882,7 +882,7 @@ describe("portal SAT book/pay", () => {
     urls.length = 0;
     mocks.location = "/portal/sat?flow=sat";
     render(<PortalSat />);
-    expect(screen.getByRole("heading", { name: "SAT book and pay" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Book sessions" })).toBeTruthy();
     expect(await screen.findByText("SAT hour with Eunice")).toBeTruthy();
     expect(screen.queryByText("College Consulting hour with Nika")).toBeNull();
     const consultingLink = screen.getByRole("link", { name: "Open College Consulting booking" });

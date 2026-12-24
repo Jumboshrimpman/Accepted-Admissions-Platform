@@ -5,7 +5,7 @@ export const PORTAL_SAT_HREF = `${PORTAL_HOME_HREF}#${PORTAL_BOOKING_SECTION_ID}
 export const PORTAL_SAT_PURCHASE_HREF = "/portal/sat";
 /** Client SAT pages use this to open Change time on the prepaid booking card. */
 export const PORTAL_BEGIN_RESCHEDULE_EVENT = "aa-portal-begin-reschedule";
-export const PORTAL_SAT_BOOK_LABEL = "Book SAT";
+export const PORTAL_SAT_BOOK_LABEL = "Book sessions";
 export const PORTAL_COLLEGE_CONSULTING_BOOK_LABEL = "Book College Consulting";
 export const PORTAL_SAT_PURCHASE_LABEL = "Purchase SAT hours";
 export const PORTAL_SAT_TUTOR_HREF = "/tutor";

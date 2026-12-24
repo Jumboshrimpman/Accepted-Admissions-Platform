@@ -25,7 +25,7 @@ test("only students can purchase or book SAT credits", () => {
 const michelleCredits = { selfServeSatBooking: true, twelveSessionPlan: false };
 const taitoCredits = { selfServeSatBooking: false, twelveSessionPlan: true };
 
-test("Book SAT nav is only for self-serve students", () => {
+test("Book sessions nav is only for self-serve students", () => {
   assert.equal(canSeePortalSatNav("student", michelleCredits), true);
   assert.equal(canSeePortalSatNav("student", taitoCredits), false);
   assert.equal(canSeePortalSatNav("student", null), false);
@@ -95,7 +95,7 @@ test("SAT payment and receipts stay hidden for Taito and visible for self-serve 
   assert.equal(shouldShowSatPaymentReceipts(null), true);
 });
 
-test("Book SAT points at the homepage booking section", () => {
+test("Book sessions points at the homepage booking section", () => {
   assert.equal(PORTAL_SAT_HREF, "/portal#booking-schedule");
   assert.equal(PORTAL_SAT_PURCHASE_HREF, "/portal/sat");
   assert.equal(isPortalHomePath("/portal"), true);

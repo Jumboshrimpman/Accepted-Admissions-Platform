@@ -128,7 +128,7 @@ describe("SAT public page does not publish prices", () => {
 
     expect(await screen.findByTestId("link-sat-stay-in-portal")).toBeTruthy();
     expect(screen.getByTestId("link-sat-pricing-signin").getAttribute("href")).toBe("/portal/sat");
-    expect(screen.getByTestId("link-sat-pricing-signin").textContent).toMatch(/open SAT book and pay/i);
+    expect(screen.getByTestId("link-sat-pricing-signin").textContent).toMatch(/open Book sessions/i);
     expect(screen.queryByText(/\$130/)).toBeNull();
     expect(screen.queryByRole("button", { name: /checkout/i })).toBeNull();
   });
@@ -150,7 +150,7 @@ describe("SAT public page does not publish prices", () => {
     expect(screen.getByTestId("link-sat-pricing-signin").getAttribute("href")).toBe("/portal");
     expect(screen.getByTestId("link-sat-pricing-signin").textContent).toMatch(/open your curriculum/i);
     expect(screen.queryByTestId("link-sat-stay-in-portal")).toBeNull();
-    expect(screen.queryByText(/open SAT book and pay/i)).toBeNull();
+    expect(screen.queryByText(/open Book sessions/i)).toBeNull();
     expect(screen.queryByText(/book and pay inside your client portal/i)).toBeNull();
   });
 
@@ -166,7 +166,7 @@ describe("SAT public page does not publish prices", () => {
 
     expect(await screen.findByTestId("link-sat-pricing-signin")).toBeTruthy();
     expect(screen.getByTestId("link-sat-pricing-signin").textContent).toMatch(/sign in to view SAT pricing/i);
-    expect(screen.queryByText(/open SAT book and pay/i)).toBeNull();
+    expect(screen.queryByText(/open Book sessions/i)).toBeNull();
     expect(screen.queryByTestId("link-sat-stay-in-portal")).toBeNull();
   });
 });

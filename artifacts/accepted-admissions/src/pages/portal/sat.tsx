@@ -492,7 +492,7 @@ export default function PortalSat() {
         <Card>
           <CardHeader>
             <CardTitle className="text-2xl">
-              {tutorDenied ? PORTAL_SAT_TUTOR_DENIED_TITLE : "SAT book and pay is unavailable"}
+              {tutorDenied ? PORTAL_SAT_TUTOR_DENIED_TITLE : "Book sessions is unavailable"}
             </CardTitle>
             <CardDescription>
               {tutorDenied
@@ -657,7 +657,7 @@ export default function PortalSat() {
       <div>
         <p className="mb-2 text-sm font-medium text-primary">Client portal</p>
         <h1 className="text-3xl font-bold tracking-tight">
-          {collegeConsulting ? "College Consulting" : "SAT book and pay"}
+          {collegeConsulting ? "College Consulting" : "Book sessions"}
         </h1>
         <p className="mt-1 text-muted-foreground">
           {collegeConsulting
