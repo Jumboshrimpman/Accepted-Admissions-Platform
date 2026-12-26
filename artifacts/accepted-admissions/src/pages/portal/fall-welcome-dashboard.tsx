@@ -26,8 +26,8 @@ import {
   formatSessionDate,
   formatSessionTimeRange,
   isSessionWorkComplete,
+  isPastSession,
   optionalClientTimezone,
-  sessionDateKey,
   sessionSubjectLabel,
   splitSessionsByEnd,
   uniqueListedSessions,
@@ -71,6 +71,13 @@ import { isLiveListedSession } from "@/lib/quiz-content";
 import { studentAssignmentHref } from "@/lib/student-attempt-ui";
 import { adminCurriculumHref } from "@/lib/admin-curriculum-location";
 import { ClientIntakeAction } from "@/components/client-intake-modal";
+import {
+  fall2026ArchiveSummary,
+  isTaitoClientPortal,
+  splitTaitoPortalMaterials,
+  splitTaitoPortalQuizzes,
+  splitTaitoPortalSessions,
+} from "@/lib/taito-term-archive";
 
 function StudentQuizResolutionButton({
   assignmentId,
@@ -120,12 +127,6 @@ function StudentQuizResolutionButton({
     </div>
   );
 }
-
-const FALL_DATES = [
-  "2026-10-02", "2026-10-09", "2026-10-16", "2026-10-23",
-  "2026-10-30", "2026-10-31", "2026-11-06", "2026-11-13", "2026-11-20",
-  "2026-11-27", "2026-12-04", "2026-12-11", "2026-12-18",
-] as const;
 
 function fallbackCurriculumSessions(dashboard: Dashboard): CurriculumSession[] {
   return dashboard.upcomingSessions.map((session) => ({
@@ -253,6 +254,12 @@ export function ClientDashboardView({
   const offPlatformBilling = isOffPlatformProgramClient(dashboard.credits);
   const collegeConsulting = showsSelfServeCollegeConsulting(dashboard.credits);
   const twelveSessionPlan = dashboard.credits.twelveSessionPlan === true;
+  const taitoPortal = isTaitoClientPortal({
+    twelveSessionPlan,
+    email: dashboard.user.email,
+    displayName: dashboard.user.displayName,
+    viewingAs: dashboard.user.viewingAs,
+  });
   const showSelfServeBooking =
     collegeConsulting ||
     (dashboard.credits.selfServeSatBooking === true && !offPlatformBilling);
@@ -269,6 +276,10 @@ export function ClientDashboardView({
   const [showAllSessions, setShowAllSessions] = useState(false);
   const [showAllQuizzes, setShowAllQuizzes] = useState(false);
   const [showResolvedQuizzes, setShowResolvedQuizzes] = useState(false);
+  const [showArchiveResolvedQuizzes, setShowArchiveResolvedQuizzes] = useState(false);
+  const [showFallSessions, setShowFallSessions] = useState(false);
+  const [showFallQuizzes, setShowFallQuizzes] = useState(false);
+  const [showFallMaterials, setShowFallMaterials] = useState(false);
   const canResolveQuiz = dashboard.user.role === "student" && !adminPreview;
   const datedSessions: QuizSessionRef[] = [
     ...(dashboard.curriculumSessions?.length
@@ -276,8 +287,16 @@ export function ClientDashboardView({
       : fallbackCurriculumSessions(dashboard)),
     ...(dashboard.upcomingSessions ?? []),
   ];
-  const quizList = collapsedStudentQuizzes(dashboard.assignments, datedSessions, {
+  const quizSplit = taitoPortal
+    ? splitTaitoPortalQuizzes(dashboard.assignments, datedSessions, clientTimezone)
+    : { current: dashboard.assignments, archive: [] as typeof dashboard.assignments };
+  const quizList = collapsedStudentQuizzes(quizSplit.current, datedSessions, {
     expanded: showAllQuizzes,
+    now,
+    clientTimezone,
+  });
+  const archiveQuizList = collapsedStudentQuizzes(quizSplit.archive, datedSessions, {
+    expanded: true,
     now,
     clientTimezone,
   });
@@ -289,20 +308,19 @@ export function ClientDashboardView({
       ? { id: mirroredStudent.id, role: "student" }
       : dashboard.user,
   );
-  const sessions = uniqueListedSessions(
-    (
-      twelveSessionPlan
-        ? scopedSessions.filter((session) =>
-            FALL_DATES.includes(sessionDateKey(session) as (typeof FALL_DATES)[number]),
-          )
-        : scopedSessions
-    ).sort((left, right) =>
-      twelveSessionPlan
-        ? FALL_DATES.indexOf(sessionDateKey(left) as (typeof FALL_DATES)[number]) -
-          FALL_DATES.indexOf(sessionDateKey(right) as (typeof FALL_DATES)[number])
-        : new Date(left.dateTime).getTime() - new Date(right.dateTime).getTime(),
+  const listedSessions = uniqueListedSessions(
+    scopedSessions.sort(
+      (left, right) => new Date(left.dateTime).getTime() - new Date(right.dateTime).getTime(),
     ),
   );
+  const sessionSplit = taitoPortal
+    ? splitTaitoPortalSessions(listedSessions, clientTimezone)
+    : { current: listedSessions, archive: [] as typeof listedSessions };
+  const sessions = sessionSplit.current;
+  const archiveSessions = sessionSplit.archive;
+  const materialSplit = taitoPortal
+    ? splitTaitoPortalMaterials(dashboard.materials ?? [], datedSessions, clientTimezone)
+    : { current: dashboard.materials ?? [], archive: [] as NonNullable<typeof dashboard.materials> };
   const sessionList = collapsedListedSessions(sessions, false);
   // The roadmap lists only meetings whose end time is still ahead. Ended
   // meetings move to the collapsed Past sessions list below it.
@@ -488,7 +506,7 @@ export function ClientDashboardView({
           </CardContent>
         </Card>
       ) : (
-        <Card data-testid="client-upcoming-meeting"><CardContent className="p-8 text-center text-sm text-muted-foreground">{twelveSessionPlan ? "The Fall curriculum will appear here when it is available." : "Your sessions will appear here when they are scheduled."}</CardContent></Card>
+        <Card data-testid="client-upcoming-meeting"><CardContent className="p-8 text-center text-sm text-muted-foreground">{taitoPortal ? "Your 2027 sessions will appear here when they are scheduled." : "Your sessions will appear here when they are scheduled."}</CardContent></Card>
       );
 
   const creditsSection = showPurchaseCard ? (
@@ -620,7 +638,9 @@ export function ClientDashboardView({
             Quizzes
           </CardTitle>
           <CardDescription>
-            Assigned practice and diagnostics for this account. Open quizzes come first, soonest due date first, including overdue work. A quiz without its own deadline uses the session start, including follow-up homework. Completed quizzes follow, newest first. Show more reveals the rest. Resolve hides a quiz from this active list without deleting it.
+            {taitoPortal
+              ? "2027 practice and diagnostics stay in this list. Fall 2026 quizzes stay reviewable under Fall 2026. Open quizzes come first, soonest due date first. Show more reveals the rest. Resolve hides a quiz from this active list without deleting it."
+              : "Assigned practice and diagnostics for this account. Open quizzes come first, soonest due date first, including overdue work. A quiz without its own deadline uses the session start, including follow-up homework. Completed quizzes follow, newest first. Show more reveals the rest. Resolve hides a quiz from this active list without deleting it."}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -690,7 +710,9 @@ export function ClientDashboardView({
                 );
               })}
               {quizList.visible.length === 0 ? (
-                <p className="py-3 text-sm text-muted-foreground">No active quizzes.</p>
+                <p className="py-3 text-sm text-muted-foreground">
+                  {taitoPortal ? "No 2027 quizzes are assigned yet." : "No active quizzes."}
+                </p>
               ) : null}
               <SessionListDisclosure
                 canToggle={quizList.canToggle}
@@ -740,6 +762,93 @@ export function ClientDashboardView({
                     : null}
                 </div>
               ) : null}
+              {taitoPortal && archiveQuizList.ordered.length + archiveQuizList.resolved.length > 0 ? (
+                <div className="border-t pt-3" data-testid="taito-fall-2026-quizzes">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-expanded={showFallQuizzes}
+                    data-testid="taito-fall-2026-quizzes-toggle"
+                    onClick={() => setShowFallQuizzes((value) => !value)}
+                  >
+                    {showFallQuizzes
+                      ? "Show less"
+                      : fall2026ArchiveSummary(
+                          archiveQuizList.ordered.length + archiveQuizList.resolved.length,
+                          "quizzes",
+                        )}
+                  </Button>
+                  {showFallQuizzes ? (
+                    <div className="mt-3 space-y-3">
+                      {archiveQuizList.ordered.map((quiz) => {
+                        const quizTitle = studentFacingCopy(quiz.assignment.title);
+                        return (
+                          <div
+                            key={quiz.assignment.id}
+                            className="flex flex-col gap-2 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between"
+                            data-testid={`client-quiz-${quiz.assignment.id}`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                {quizTitle ? <p className="font-semibold">{quizTitle}</p> : null}
+                                <Badge variant="outline">{quiz.status}</Badge>
+                              </div>
+                              <p className="mt-1 text-sm text-muted-foreground">{quiz.assignment.subject}</p>
+                            </div>
+                            {adminPreview ? (
+                              <Button asChild variant="ghost" size="sm">
+                                <Link
+                                  href={adminCurriculumHref({
+                                    section: "curriculum",
+                                    tab: "quizzes",
+                                    quiz: quiz.assignment.id,
+                                  })}
+                                >
+                                  Review quiz
+                                  <ArrowRight className="ml-2 h-3.5 w-3.5" />
+                                </Link>
+                              </Button>
+                            ) : (
+                              <Button asChild variant="ghost" size="sm">
+                                <Link href={studentAssignmentHref(quiz.assignment.id, quiz.assignment.latestAttemptStatus)}>
+                                  {studentQuizActionLabel(quiz, viewer)}
+                                  <ArrowRight className="ml-2 h-3.5 w-3.5" />
+                                </Link>
+                              </Button>
+                            )}
+                          </div>
+                        );
+                      })}
+                      {archiveQuizList.resolved.length > 0 ? (
+                        <div className="border-t pt-3" data-testid="taito-fall-2026-resolved-quizzes">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-expanded={showArchiveResolvedQuizzes}
+                            data-testid="taito-fall-2026-resolved-quizzes-toggle"
+                            onClick={() => setShowArchiveResolvedQuizzes((value) => !value)}
+                          >
+                            Resolved ({archiveQuizList.resolved.length})
+                          </Button>
+                          {showArchiveResolvedQuizzes
+                            ? archiveQuizList.resolved.map((quiz) => (
+                                <div
+                                  key={quiz.assignment.id}
+                                  className="mt-2 rounded-xl border border-dashed p-4"
+                                  data-testid={`client-quiz-${quiz.assignment.id}`}
+                                >
+                                  <p className="font-semibold">{studentFacingCopy(quiz.assignment.title)}</p>
+                                </div>
+                              ))
+                            : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
             </>
           ) : (
             <p className="py-3 text-sm text-muted-foreground">No quizzes are assigned yet.</p>
@@ -758,16 +867,14 @@ export function ClientDashboardView({
         <div className="flex flex-col gap-7 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl">
             <p className="text-sm font-semibold uppercase tracking-[0.2em] text-white/65">
-              {twelveSessionPlan ? "Fall 2026 curriculum" : "Your curriculum"}
+              {taitoPortal ? "2027 curriculum" : "Your curriculum"}
             </p>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">
-              {twelveSessionPlan
-                ? "One plan. Twelve focused meetings."
-                : `Welcome back, ${firstName}.`}
+              {`Welcome back, ${firstName}.`}
             </h1>
             <p className="mt-3 text-white/75">
-              {twelveSessionPlan
-                ? "SAT and English preparation stay separate, while every meeting follows the same clear before, during, and after loop."
+              {taitoPortal
+                ? "2027 sessions, quizzes, and pre-work stay here. Fall 2026 work remains available under Fall 2026."
                 : "Open a meeting to review preparation, join Google Meet, or continue SAT practice."}
             </p>
           </div>
@@ -775,23 +882,16 @@ export function ClientDashboardView({
             <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
               <p className="text-white/65">Progress</p>
               <p className="mt-1 text-lg font-semibold">
-                {completed} of {twelveSessionPlan ? sessions.length || 12 : sessions.length}
+                {completed} of {sessions.length}
               </p>
             </div>
-            {twelveSessionPlan ? (
-              <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
-                <p className="text-white/65">English dates</p>
-                <p className="mt-1 text-lg font-semibold">Oct 23 · Nov 13 · Dec 4</p>
-              </div>
-            ) : (
-              <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
-                <p className="text-white/65">Upcoming</p>
-                <p className="mt-1 text-lg font-semibold">
-                  {sessions.filter((session) => session.readiness !== "complete").length} meeting
-                  {sessions.filter((session) => session.readiness !== "complete").length === 1 ? "" : "s"}
-                </p>
-              </div>
-            )}
+            <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
+              <p className="text-white/65">Upcoming</p>
+              <p className="mt-1 text-lg font-semibold">
+                {sessions.filter((session) => session.readiness !== "complete").length} meeting
+                {sessions.filter((session) => session.readiness !== "complete").length === 1 ? "" : "s"}
+              </p>
+            </div>
           </div>
         </div>
       </section>
@@ -920,11 +1020,13 @@ export function ClientDashboardView({
               Materials
             </CardTitle>
             <CardDescription>
-              Notes and files from your sessions. Download them here, the same files attached to the meeting.
+              {taitoPortal
+                ? "2027 notes and files stay here. Fall 2026 files remain available under Fall 2026."
+                : "Notes and files from your sessions. Download them here, the same files attached to the meeting."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            {dashboard.materials?.map((material) => (
+            {materialSplit.current.map((material) => (
               <div
                 key={material.id}
                 className="flex flex-col gap-2 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between"
@@ -949,16 +1051,62 @@ export function ClientDashboardView({
                 </a>
               </div>
             ))}
+            {taitoPortal && materialSplit.current.length === 0 ? (
+              <p className="py-3 text-sm text-muted-foreground">No 2027 materials yet.</p>
+            ) : null}
+            {taitoPortal && materialSplit.archive.length > 0 ? (
+              <div className="border-t pt-3" data-testid="taito-fall-2026-materials">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-expanded={showFallMaterials}
+                  data-testid="taito-fall-2026-materials-toggle"
+                  onClick={() => setShowFallMaterials((value) => !value)}
+                >
+                  {showFallMaterials
+                    ? "Show less"
+                    : fall2026ArchiveSummary(materialSplit.archive.length, "materials")}
+                </Button>
+                {showFallMaterials
+                  ? materialSplit.archive.map((material) => (
+                      <div
+                        key={material.id}
+                        className="mt-3 flex flex-col gap-2 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between"
+                        data-testid={`client-material-${material.id}`}
+                      >
+                        <div className="min-w-0">
+                          <p className="font-semibold">{material.title}</p>
+                          {material.description ? (
+                            <p className="mt-1 text-sm text-muted-foreground">{material.description}</p>
+                          ) : null}
+                        </div>
+                        <a
+                          href={material.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          download={materialDownloadName(material.url)}
+                          data-testid={`client-material-download-${material.id}`}
+                          className="inline-flex items-center gap-2 text-sm font-medium text-primary hover:underline"
+                        >
+                          <ExternalLink className="h-4 w-4" />
+                          {materialDownloadName(material.url) ? `Download ${material.title}` : "Open resource"}
+                        </a>
+                      </div>
+                    ))
+                  : null}
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       ) : null}
 
       <Card className="overflow-hidden">
         <CardHeader className="border-b px-5 py-5 sm:px-6">
-          <CardTitle className="flex items-center gap-2 text-xl"><CalendarDays className="h-5 w-5 text-primary" />{twelveSessionPlan ? "Twelve-session roadmap" : "Session roadmap"}</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-xl"><CalendarDays className="h-5 w-5 text-primary" />Session roadmap</CardTitle>
           <CardDescription>
-            {twelveSessionPlan
-              ? "The next three upcoming dates are shown first. Open any date to see its before, during, and after learning loop. Past dates are under Past sessions."
+            {taitoPortal
+              ? "2027 meetings are shown first. Open any meeting to see its before, during, and after learning loop. Fall 2026 dates stay under Fall 2026."
               : "The next three upcoming meetings are shown first. Open any meeting to see its before, during, and after learning loop. Past meetings are under Past sessions."}
           </CardDescription>
         </CardHeader>
@@ -971,8 +1119,10 @@ export function ClientDashboardView({
             <p className="px-6 py-10 text-center text-sm text-muted-foreground" data-testid="portal-session-roadmap-empty">
               {sessions.length > 0
                 ? "No upcoming sessions are scheduled. Past sessions are listed below."
-                : twelveSessionPlan
-                  ? "No Fall sessions are visible for this account."
+                : taitoPortal
+                  ? archiveSessions.length > 0
+                    ? "No 2027 sessions are scheduled yet. Fall 2026 sessions are listed below."
+                    : "No 2027 sessions are visible for this account."
                   : "No sessions are visible for this account."}
             </p>
           )}
@@ -996,6 +1146,31 @@ export function ClientDashboardView({
                 {pastRoadmapSessions.map((session) => renderRoadmapRow(session, true))}
               </ol>
             </details>
+          ) : null}
+          {taitoPortal && archiveSessions.length > 0 ? (
+            <div className="border-t" data-testid="taito-fall-2026-sessions">
+              <div className="px-5 py-4 sm:px-6">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-expanded={showFallSessions}
+                  data-testid="taito-fall-2026-sessions-toggle"
+                  onClick={() => setShowFallSessions((value) => !value)}
+                >
+                  {showFallSessions
+                    ? "Show less"
+                    : fall2026ArchiveSummary(archiveSessions.length, "sessions")}
+                </Button>
+              </div>
+              {showFallSessions ? (
+                <ol id="taito-fall-2026-sessions-list" className="divide-y border-t">
+                  {archiveSessions.map((session) =>
+                    renderRoadmapRow(session, isPastSession(session, now)),
+                  )}
+                </ol>
+              ) : null}
+            </div>
           ) : null}
         </CardContent>
       </Card>

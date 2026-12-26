@@ -139,7 +139,7 @@ describe("administrator client preview", () => {
     expectPaymentReceiptsHidden();
     expect(screen.queryByText("Your tutors")).toBeNull();
     expect(screen.getByTestId("client-quizzes").textContent).toContain("No quizzes are assigned yet.");
-    expect(screen.getByText("Twelve-session roadmap")).toBeTruthy();
+    expect(screen.getByText("Session roadmap")).toBeTruthy();
     expect(screen.queryByText("Prepaid booking experience")).toBeNull();
     expect(screen.queryByText("Single SAT Session")).toBeNull();
     expect(screen.queryByText(/Google Calendar is disconnected/)).toBeNull();
@@ -397,7 +397,8 @@ describe("administrator client preview", () => {
     expect(screen.queryByText(/Google Calendar is disconnected/)).toBeNull();
     expect(screen.queryByText(/Meetings for this program are already scheduled/i)).toBeNull();
     expectPaymentReceiptsHidden();
-    expect(screen.getAllByText("Taito’s SAT Session with Eunice").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByTestId("taito-fall-2026-sessions-toggle"));
+    expect(screen.getAllByText(/October 2, 2026/).length).toBeGreaterThan(0);
     expect(screen.queryByTestId("client-tutor-roster")).toBeNull();
     expect(screen.queryByText("Your tutors")).toBeNull();
   });
@@ -473,7 +474,7 @@ describe("administrator client preview", () => {
             courseId: "course-1",
             tutorProfileId: "tutor-1",
             tutorName: "Xavier Morales",
-            dateTime: "2026-10-09T16:00:00.000Z",
+            dateTime: "2027-10-09T16:00:00.000Z",
             timezone: "America/New_York",
             subject: "SAT",
             title: "Michelle’s SAT Session with Xavier",
@@ -571,7 +572,7 @@ describe("administrator client preview", () => {
             courseId: "course-1",
             tutorProfileId: "tutor-1",
             tutorName: "Xavier Morales",
-            dateTime: "2026-10-23T16:00:00.000Z",
+            dateTime: "2027-10-23T16:00:00.000Z",
             timezone: "America/New_York",
             subject: "SAT",
             title: "Michelle later SAT session",
@@ -584,7 +585,7 @@ describe("administrator client preview", () => {
             courseId: "course-1",
             tutorProfileId: "tutor-1",
             tutorName: "Xavier Morales",
-            dateTime: "2026-10-09T16:00:00.000Z",
+            dateTime: "2027-10-09T16:00:00.000Z",
             timezone: "America/New_York",
             subject: "SAT",
             title: "Michelle next SAT session",
@@ -597,7 +598,7 @@ describe("administrator client preview", () => {
             courseId: "course-1",
             tutorProfileId: "tutor-1",
             tutorName: "Eunice Chon",
-            dateTime: "2026-10-16T16:00:00.000Z",
+            dateTime: "2027-10-16T16:00:00.000Z",
             timezone: "America/New_York",
             subject: "SAT",
             title: "Michelle mid SAT session",

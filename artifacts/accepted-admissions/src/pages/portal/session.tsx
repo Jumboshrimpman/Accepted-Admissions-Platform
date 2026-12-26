@@ -121,7 +121,7 @@ export default function PortalSession() {
     <div className="mx-auto max-w-4xl space-y-6 pb-16">
       <nav className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" aria-label="Breadcrumb">
         <Link href="/portal/curriculum" className="hover:text-primary">Curriculum</Link><ChevronRight className="h-4 w-4" />
-        <Link href={`/portal/courses/${courseId}`} className="hover:text-primary">Fall plan</Link><ChevronRight className="h-4 w-4" />
+        <Link href={`/portal/courses/${courseId}`} className="hover:text-primary">Sessions</Link><ChevronRight className="h-4 w-4" />
         <span className="text-foreground">{formatSessionDate(displaySession)}</span>
       </nav>
 

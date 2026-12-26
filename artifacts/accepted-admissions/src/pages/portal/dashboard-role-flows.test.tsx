@@ -357,11 +357,12 @@ describe("authenticated role dashboard flows", () => {
     mocks.dashboard = dashboardForRole("student");
     render(<FallWelcomeDashboard />);
 
-    expect(screen.getAllByText("Taito’s SAT Session with Eunice").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/October 2, 2026/)).toBeNull();
+    fireEvent.click(screen.getByTestId("taito-fall-2026-sessions-toggle"));
+    expect(screen.getAllByText(/October 2, 2026/).length).toBeGreaterThan(0);
     expect(screen.getAllByText("English").length).toBeGreaterThan(0);
     expect(screen.getAllByText("9:00–10:00 PM JST").length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("link", { name: /Join meeting/i }).length).toBeGreaterThanOrEqual(2);
-    expect(screen.getAllByRole("link", { name: /Open calendar/i }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole("link", { name: /Open/i }).length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByTestId("off-platform-billing-note")).toBeNull();
     expect(screen.queryByText(/billing is handled off-platform/i)).toBeNull();
     expect(screen.queryByText(/handled offline/i)).toBeNull();
@@ -371,20 +372,17 @@ describe("authenticated role dashboard flows", () => {
     expect(screen.queryByText("Book a prepaid SAT session")).toBeNull();
     expect(screen.getByTestId("client-quizzes").textContent).toContain("Quizzes");
     expect(screen.getByText("In progress")).toBeTruthy();
+    expect(screen.queryByText("Past due")).toBeNull();
+    fireEvent.click(screen.getByTestId("taito-fall-2026-quizzes-toggle"));
     expect(screen.getByText("Past due")).toBeTruthy();
     expect(screen.getByTestId("prework-deadline-assignment-active").textContent).toMatch(/Due before/);
-    expect(screen.getByTestId("prework-deadline-assignment-past-due").textContent).toMatch(/Due before/);
-    expect(screen.getByTestId("assignment-notifications-show-more").textContent).toContain("Show more");
-    fireEvent.click(screen.getByTestId("assignment-notifications-show-more"));
     expect(screen.getByText("85%")).toBeTruthy();
     expect(screen.getByText("Complete")).toBeTruthy();
-    expect(screen.queryByTestId("prework-deadline-assignment-score")).toBeNull();
-    expect(screen.queryByTestId("prework-deadline-assignment-complete")).toBeNull();
-    expect(screen.getByTestId("assignment-notifications-show-more").textContent).toContain("Show less");
     expect(screen.queryByText("Your tutors")).toBeNull();
     expect(screen.queryByTestId("client-tutor-roster")).toBeNull();
-    expect(screen.getByText("One plan. Twelve focused meetings.")).toBeTruthy();
-    expect(screen.getByText("Twelve-session roadmap")).toBeTruthy();
+    expect(screen.getByText("Welcome back, Taito.")).toBeTruthy();
+    expect(screen.getByText("2027 curriculum")).toBeTruthy();
+    expect(screen.getByText("Session roadmap")).toBeTruthy();
   });
 
   test("upcoming English pre-work sits at the top with its real count, due date, and start link", () => {
@@ -556,7 +554,8 @@ describe("authenticated role dashboard flows", () => {
     expect(screen.queryByText(/live plan now carries/i)).toBeNull();
     expect(screen.queryByRole("link", { name: /Purchase session credits/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /Book a SAT session/i })).toBeNull();
-    expect(screen.getAllByText("Taito’s SAT Session with Eunice").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByTestId("taito-fall-2026-sessions-toggle"));
+    expect(screen.getAllByText(/October 2, 2026/).length).toBeGreaterThan(0);
     unmount();
 
     mocks.dashboard = {
@@ -614,6 +613,7 @@ describe("authenticated role dashboard flows", () => {
     };
     mocks.dashboard = {
       ...base,
+      credits: { ...base.credits, twelveSessionPlan: false },
       user: { ...base.user, timezone: "Asia/Dubai" },
       assignments: [
         {
@@ -1029,7 +1029,7 @@ describe("authenticated role dashboard flows", () => {
       } else {
         expect(within(quizzes).getAllByRole("link", { name: /Resume|Start|Review/i }).length).toBe(3);
       }
-      expect(screen.getByText("Twelve-session roadmap")).toBeTruthy();
+      expect(screen.getByText("Session roadmap")).toBeTruthy();
       fireEvent.click(toggle);
       expect(ids()).toEqual([
         "client-quiz-quiz-0",
@@ -1038,7 +1038,7 @@ describe("authenticated role dashboard flows", () => {
         "client-quiz-quiz-3",
       ]);
       expect(toggle.textContent).toContain("Show less");
-      expect(screen.getByText("Twelve-session roadmap")).toBeTruthy();
+      expect(screen.getByText("Session roadmap")).toBeTruthy();
       fireEvent.click(toggle);
       expect(ids()).toEqual(["client-quiz-quiz-0", "client-quiz-quiz-1", "client-quiz-quiz-2"]);
       expect(toggle.textContent).toContain("Show more");
@@ -1058,7 +1058,7 @@ describe("authenticated role dashboard flows", () => {
     render(<FallWelcomeDashboard />);
     expect(screen.getByTestId("client-quizzes").textContent).toContain("Gamma quiz");
     expect(screen.queryByTestId("assignment-notifications-show-more")).toBeNull();
-    expect(screen.getByText("Twelve-session roadmap")).toBeTruthy();
+    expect(screen.getByText("Session roadmap")).toBeTruthy();
   });
 
   test("the student can resolve a quiz and the admin preview cannot", async () => {
@@ -1068,7 +1068,7 @@ describe("authenticated role dashboard flows", () => {
       title,
       subject: "SAT",
       status: "published" as const,
-      deadline: `2026-10-2${index + 1}T12:00:00.000Z`,
+      deadline: `2027-10-2${index + 1}T12:00:00.000Z`,
       questionCount: 4,
       timeLimitMinutes: 20,
       attemptCount: 0,
@@ -1175,7 +1175,7 @@ describe("authenticated role dashboard flows", () => {
     expect(document.body.textContent).not.toMatch(/clean questions?/i);
   });
 
-  test("Taito’s twelve-session roadmap dedupes meetings, shows the next three, and docks ended dates under Past sessions", () => {
+  test("Taito’s Fall 2026 roadmap stays collapsed while 2027 meetings stay in the primary list", () => {
     const fallDates = [
       "2026-10-02",
       "2026-10-09",
@@ -1235,38 +1235,50 @@ describe("authenticated role dashboard flows", () => {
 
     mocks.dashboard = {
       ...dashboardForRole("student"),
-      curriculumSessions,
+      curriculumSessions: [
+        ...curriculumSessions,
+        {
+          id: "term3-feb-5",
+          courseId: "course-2027",
+          dateTime: "2027-02-05T12:00:00.000Z",
+          timezone: "Asia/Tokyo",
+          durationMinutes: 60,
+          subject: "SAT",
+          title: "Taito’s SAT Session with Eunice · Term 3",
+          status: "published",
+          meetingUrl: "https://meet.google.com/rih-iayt-okb",
+          calendarEventUrl: null,
+          tutor: { id: "eunice", name: "Eunice Chon", specialty: "SAT Tutor", avatarUrl: null },
+          student: { id: "student-user", name: "Taito Goto" },
+          readiness: "ready",
+          nextAction: "Open session plan",
+          currentFocus: "SAT reasoning.",
+          preparation: null,
+          latestResult: null,
+        },
+      ],
     } as Dashboard;
-    // Pin the clock so Oct 2, 9 and 16 have ended and Oct 23 onward is upcoming.
-    vi.useFakeTimers({ now: new Date("2026-10-20T00:00:00.000Z"), toFake: ["Date"] });
+    vi.useFakeTimers({ now: new Date("2026-12-26T00:00:00.000Z"), toFake: ["Date"] });
     try {
       render(<FallWelcomeDashboard />);
 
-      expect(screen.getByText("0 of 12")).toBeTruthy();
+      expect(screen.getByText("0 of 1")).toBeTruthy();
       const list = document.getElementById("portal-session-roadmap")!;
-      expect(list.querySelectorAll("li")).toHaveLength(3);
-      expect(within(list).getByText("Friday, October 23, 2026")).toBeTruthy();
-      expect(within(list).getByText("Friday, November 6, 2026")).toBeTruthy();
-      expect(within(list).queryByText("Friday, November 13, 2026")).toBeNull();
+      expect(list.querySelectorAll("li")).toHaveLength(1);
+      expect(within(list).getByText("Friday, February 5, 2027")).toBeTruthy();
       expect(within(list).queryByText(/October 2, 2026/)).toBeNull();
-      const toggle = screen.getByTestId("session-list-show-more");
-      expect(toggle.textContent).toContain("See more (6)");
+      expect(screen.queryByText("Friday, October 23, 2026")).toBeNull();
 
-      fireEvent.click(toggle);
-      expect(list.querySelectorAll("li")).toHaveLength(9);
-      expect(within(list).getByText("Friday, December 18, 2026")).toBeTruthy();
-      expect(within(list).getAllByText(/October 23, 2026/)).toHaveLength(1);
-      expect(toggle.textContent).toContain("Show less");
-
-      fireEvent.click(toggle);
-      expect(list.querySelectorAll("li")).toHaveLength(3);
-
-      const past = screen.getByTestId("portal-past-sessions") as HTMLDetailsElement;
-      expect(past.open).toBe(false);
-      expect(past.querySelector("summary")?.textContent).toContain("Past sessions (3)");
-      expect(past.querySelectorAll("li")).toHaveLength(3);
-      expect(within(past).getAllByText(/October 2, 2026/)).toHaveLength(1);
-      expect(within(past).getAllByText(/October 16, 2026/)).toHaveLength(1);
+      const archiveToggle = screen.getByTestId("taito-fall-2026-sessions-toggle");
+      expect(archiveToggle.textContent).toContain("Fall 2026 sessions (12)");
+      fireEvent.click(archiveToggle);
+      const archive = document.getElementById("taito-fall-2026-sessions-list")!;
+      expect(archive.querySelectorAll("li")).toHaveLength(12);
+      expect(within(archive).getAllByText(/October 2, 2026/)).toHaveLength(1);
+      expect(within(archive).getByText("Friday, December 18, 2026")).toBeTruthy();
+      expect(within(archive).getAllByText(/October 23, 2026/)).toHaveLength(1);
+      fireEvent.click(archiveToggle);
+      expect(document.getElementById("taito-fall-2026-sessions-list")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -1541,7 +1553,7 @@ describe("authenticated role dashboard flows", () => {
         {
           id: "session-sat",
           courseId: "course-fall",
-          dateTime: "2026-10-02T12:00:00.000Z",
+          dateTime: "2027-02-05T12:00:00.000Z",
           timezone: "Asia/Tokyo",
           durationMinutes: 60,
           subject: "SAT",
@@ -1560,7 +1572,7 @@ describe("authenticated role dashboard flows", () => {
         {
           id: "session-ielts",
           courseId: "course-fall",
-          dateTime: "2026-10-23T12:00:00.000Z",
+          dateTime: "2027-02-12T12:00:00.000Z",
           timezone: "Asia/Tokyo",
           durationMinutes: 60,
           subject: "IELTS",
@@ -1590,10 +1602,9 @@ describe("authenticated role dashboard flows", () => {
     expect(screen.getByRole("status").textContent).toContain("Viewing as Taito Goto");
     expect(screen.getByRole("status").textContent).toContain("read-only");
     expect(screen.queryByText("Your tutors")).toBeNull();
-    expect(screen.getAllByText("Taito’s SAT Session with Eunice").length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("link", { name: /Join meeting/i })[0]?.getAttribute("href")).toBe(
-      "https://meet.google.com/sat-room",
-    );
+    fireEvent.click(screen.getByTestId("taito-fall-2026-sessions-toggle"));
+    expect(screen.getAllByText(/October 2, 2026/).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: /Open/i }).length).toBeGreaterThan(0);
     expect(screen.queryByText("Book a prepaid SAT session")).toBeNull();
     expect(screen.queryByRole("button", { name: /Mark reviewed/i })).toBeNull();
     expect(screen.queryByTestId("client-credit-balance")).toBeNull();
@@ -1648,7 +1659,8 @@ describe("authenticated role dashboard flows", () => {
 
     expect(screen.getByRole("status").textContent).toContain("Read-only client preview");
     expect(screen.queryByText("Your tutors")).toBeNull();
-    expect(screen.getAllByText("Taito’s SAT Session with Eunice").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByTestId("taito-fall-2026-sessions-toggle"));
+    expect(screen.getAllByText(/October 2, 2026/).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Read only" }).length).toBeGreaterThan(0);
     expect(screen.queryByRole("link", { name: /Open session/i })).toBeNull();
     expect(screen.queryByRole("link", { name: /Join meeting/i })).toBeNull();
@@ -1971,7 +1983,7 @@ describe("authenticated role dashboard flows", () => {
         {
           id: "session-michelle-sat",
           courseId: "course-fall",
-          dateTime: "2026-09-19T11:00:00.000Z",
+          dateTime: "2027-09-19T11:00:00.000Z",
           timezone: "Asia/Dubai",
           durationMinutes: 60,
           subject: "SAT",
@@ -2253,11 +2265,12 @@ describe("authenticated role dashboard flows", () => {
 
     mocks.dashboard = dashboardForRole("student");
     render(<FallWelcomeDashboard />);
-    expect(screen.getByText("One plan. Twelve focused meetings.")).toBeTruthy();
+    expect(screen.getByText("Welcome back, Taito.")).toBeTruthy();
+    expect(screen.getByText("2027 curriculum")).toBeTruthy();
     expect(screen.queryByTestId("client-credit-balance")).toBeNull();
     expect(screen.queryByTestId("billing-history")).toBeNull();
     expect(document.getElementById("booking-schedule")).toBeNull();
-    expect(screen.queryByText("Welcome back, Taito.")).toBeNull();
+    expect(screen.queryByText("One plan. Twelve focused meetings.")).toBeNull();
   });
 
   test("client session roadmap hides cancelled meetings", () => {
@@ -2498,5 +2511,97 @@ describe("authenticated role dashboard flows", () => {
     render(<ClientDashboardView dashboard={michelle} />);
     expect(screen.queryByTestId("portal-invoice-card")).toBeNull();
     expect(screen.queryByTestId("portal-invoice-pay")).toBeNull();
+  });
+
+  test("Taito’s dashboard keeps 2027 quizzes and January practice in front and parks Fall 2026 quizzes", () => {
+    const base = dashboardForRole("student");
+    mocks.dashboard = {
+      ...base,
+      assignments: [
+        {
+          id: "jan-practice",
+          title: "January 2027 SAT practice test",
+          subject: "SAT",
+          status: "published",
+          deadline: "2027-01-30T12:00:00.000Z",
+          questionCount: 98,
+          timeLimitMinutes: 134,
+          attemptCount: 0,
+          maxAttempts: 1,
+          latestScore: null,
+          latestAttemptId: null,
+          latestAttemptStatus: null,
+        },
+        {
+          id: "fall-diagnostic",
+          sessionId: "session-sat",
+          title: "Fall 2026 SAT diagnostic",
+          subject: "SAT",
+          status: "published",
+          deadline: "2026-10-01T12:00:00.000Z",
+          questionCount: 40,
+          timeLimitMinutes: 60,
+          attemptCount: 1,
+          maxAttempts: 1,
+          latestScore: 82,
+          latestAttemptId: "attempt-fall",
+          latestAttemptStatus: "submitted",
+        },
+      ],
+      curriculumSessions: [
+        {
+          id: "session-sat",
+          courseId: "course-fall",
+          dateTime: "2026-10-02T12:00:00.000Z",
+          timezone: "Asia/Tokyo",
+          durationMinutes: 60,
+          subject: "SAT",
+          title: "Taito’s SAT Session with Eunice",
+          status: "published",
+          meetingUrl: "https://meet.google.com/sat-room",
+          calendarEventUrl: null,
+          tutor: { id: "eunice", name: "Eunice Chon", specialty: "SAT Tutor", avatarUrl: null },
+          student: { id: "student-user", name: "Taito Goto" },
+          readiness: "complete",
+          nextAction: "Open session plan",
+          currentFocus: "SAT reasoning.",
+          preparation: null,
+          latestResult: { analysis: null },
+        },
+        {
+          id: "term3",
+          courseId: "course-2027",
+          dateTime: "2027-02-05T12:00:00.000Z",
+          timezone: "Asia/Tokyo",
+          durationMinutes: 60,
+          subject: "SAT",
+          title: "Taito’s SAT Session with Eunice · Term 3",
+          status: "published",
+          meetingUrl: "https://meet.google.com/sat-room",
+          calendarEventUrl: null,
+          tutor: { id: "eunice", name: "Eunice Chon", specialty: "SAT Tutor", avatarUrl: null },
+          student: { id: "student-user", name: "Taito Goto" },
+          readiness: "ready",
+          nextAction: "Open session plan",
+          currentFocus: "SAT reasoning.",
+          preparation: null,
+          latestResult: null,
+        },
+      ],
+    } as Dashboard;
+    render(<FallWelcomeDashboard />);
+
+    const quizzes = screen.getByTestId("client-quizzes");
+    expect(within(quizzes).getByTestId("client-quiz-jan-practice").textContent).toContain(
+      "January 2027 SAT practice test",
+    );
+    expect(within(quizzes).queryByTestId("client-quiz-fall-diagnostic")).toBeNull();
+    expect(screen.getByText("Taito’s SAT Session with Eunice · Term 3")).toBeTruthy();
+    expect(screen.queryByText(/October 2, 2026/)).toBeNull();
+
+    fireEvent.click(screen.getByTestId("taito-fall-2026-quizzes-toggle"));
+    expect(within(quizzes).getByTestId("client-quiz-fall-diagnostic").textContent).toContain("82%");
+    fireEvent.click(screen.getByTestId("taito-fall-2026-sessions-toggle"));
+    expect(screen.getByText(/October 2, 2026/)).toBeTruthy();
   });
 });
