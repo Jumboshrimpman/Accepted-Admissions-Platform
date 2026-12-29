@@ -14902,7 +14902,7 @@ async function dashboardDataForUser(
         viewingAs: await viewingAsForUser(user),
       },
       welcomeMessage: twelveSessionPlanForEmail(commerceEmail)
-        ? "Your Fall program is ready. Keep building on each session."
+        ? "Your 2027 program is ready. Fall 2026 work stays in the archive."
         : "Your sessions and practice are ready.",
       courses,
       upcomingSessions: await Promise.all(

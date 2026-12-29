@@ -41,6 +41,7 @@ import {
   studentAssignmentActionLabel,
   studentAssignmentHref,
 } from "@/lib/student-attempt-ui";
+import { isTaitoClientPortal } from "@/lib/taito-term-archive";
 
 function RenderBlock({ block }: { block: CurriculumBlock }) {
   return <CurriculumBlockView block={block} studentFacing />;
@@ -76,6 +77,10 @@ export default function PortalSession() {
   if (isLoading) return <div className="mx-auto max-w-4xl space-y-5"><Skeleton className="h-44 rounded-3xl" /><Skeleton className="h-80 rounded-2xl" /></div>;
   if (error || !session) return <Card className="mx-auto max-w-xl"><CardContent className="p-8 text-center"><h1 className="text-xl font-semibold">Session unavailable</h1><p className="mt-2 text-sm text-muted-foreground">This session is not visible to your account.</p></CardContent></Card>;
 
+  const taitoPortal = isTaitoClientPortal({
+    email: currentUser?.viewingAs?.email ?? currentUser?.email,
+    viewingAs: currentUser?.viewingAs,
+  });
   const displaySession = withDisplayTimezone(session, clientTimezone);
   const pastSessionDay = sessionCalendarDayIsPast(displaySession, new Date(), clientTimezone);
   const beforeAssignments = sessionStatusHomework(
@@ -121,7 +126,7 @@ export default function PortalSession() {
     <div className="mx-auto max-w-4xl space-y-6 pb-16">
       <nav className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" aria-label="Breadcrumb">
         <Link href="/portal/curriculum" className="hover:text-primary">Curriculum</Link><ChevronRight className="h-4 w-4" />
-        <Link href={`/portal/courses/${courseId}`} className="hover:text-primary">Fall plan</Link><ChevronRight className="h-4 w-4" />
+        <Link href={`/portal/courses/${courseId}`} className="hover:text-primary">{taitoPortal ? "Sessions" : "Fall plan"}</Link><ChevronRight className="h-4 w-4" />
         <span className="text-foreground">{formatSessionDate(displaySession)}</span>
       </nav>
 

@@ -3,6 +3,7 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  currentUser: { role: "student" } as Record<string, unknown>,
   dateTime: "2099-10-02T16:00:00.000Z",
   timezone: "America/New_York",
   assignments: [
@@ -47,7 +48,7 @@ vi.mock("@workspace/api-client-react", () => ({
   getGetSessionQueryKey: (id: string) => ["/api/sessions", id],
   getGetAdaptiveCurriculumQueryKey: (id: string) => ["/api/adaptive", id],
   getListSessionArtifactsQueryKey: (id: string) => ["/api/artifacts", id],
-  useGetCurrentUser: () => ({ data: { role: "student" } }),
+  useGetCurrentUser: () => ({ data: mocks.currentUser }),
   useGetSession: () => ({
     data: {
       id: "session-1",
@@ -114,6 +115,7 @@ import PortalSession from "./session";
 
 afterEach(() => {
   cleanup();
+  mocks.currentUser = { role: "student" };
   mocks.dateTime = "2099-10-02T16:00:00.000Z";
   mocks.timezone = "America/New_York";
   mocks.assignments[0]!.title = "October pre-session mini-section";
@@ -447,5 +449,47 @@ describe("after-session reports", () => {
     expect(screen.getByTestId("after-session-reports")).toBeTruthy();
     expect(screen.getByText(/after the session/i)).toBeTruthy();
     expect(screen.getByText(/Nice work on transitions/)).toBeTruthy();
+  });
+});
+
+describe("student session breadcrumb", () => {
+  test("keeps Fall plan for clients other than Taito", () => {
+    mocks.currentUser = {
+      role: "student",
+      email: "michelle@example.invalid",
+      displayName: "Michelle Makarem",
+    };
+    render(<PortalSession />);
+    expect(screen.getByRole("link", { name: "Fall plan" }).getAttribute("href")).toBe(
+      "/portal/courses/course-1",
+    );
+    expect(screen.queryByRole("link", { name: "Sessions" })).toBeNull();
+  });
+
+  test("uses Sessions for Taito and his parent viewer", () => {
+    mocks.currentUser = {
+      role: "student",
+      email: "taito0525@gmail.com",
+      displayName: "Taito Goto",
+    };
+    const student = render(<PortalSession />);
+    expect(screen.getByRole("link", { name: "Sessions" }).getAttribute("href")).toBe(
+      "/portal/courses/course-1",
+    );
+    expect(screen.queryByRole("link", { name: "Fall plan" })).toBeNull();
+    student.unmount();
+
+    mocks.currentUser = {
+      role: "viewer",
+      email: "ryo@jaac.co.jp",
+      displayName: "Ryo",
+      viewingAs: {
+        email: "taito0525@gmail.com",
+        displayName: "Taito Goto",
+      },
+    };
+    render(<PortalSession />);
+    expect(screen.getByRole("link", { name: "Sessions" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Fall plan" })).toBeNull();
   });
 });
