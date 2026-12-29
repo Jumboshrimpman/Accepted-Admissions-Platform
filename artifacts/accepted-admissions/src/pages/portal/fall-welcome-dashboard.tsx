@@ -381,8 +381,12 @@ export function ClientDashboardView({
     creditsRemainingLabel: dashboard.credits.creditsRemainingLabel,
     tutors: dashboard.credits.collegeConsultingTutors,
   });
-  const renderRoadmapRow = (session: (typeof sessions)[number], past = false) => {
-                const index = sessions.findIndex((candidate) => candidate.id === session.id);
+  const renderRoadmapRow = (
+    session: (typeof sessions)[number],
+    past = false,
+    indexBase: readonly (typeof sessions)[number][] = sessions,
+  ) => {
+                const index = indexBase.findIndex((candidate) => candidate.id === session.id);
                 return (
                 <li
                   key={session.id}
@@ -390,7 +394,12 @@ export function ClientDashboardView({
                   data-testid={past ? `portal-past-session-${session.id}` : undefined}
                 >
                   <div className="grid gap-4 px-5 py-4 sm:px-6 lg:grid-cols-[3rem_12rem_1fr_10rem_auto] lg:items-center">
-                    <div className="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-sm font-semibold">{index + 1}</div>
+                    <div
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-sm font-semibold"
+                      data-testid={`roadmap-session-number-${session.id}`}
+                    >
+                      {index + 1}
+                    </div>
                     <div>
                       <p className="font-semibold">{formatSessionDate(withDisplayTimezone(session, clientTimezone))}</p>
                       <p className="mt-1 text-xs text-muted-foreground">{formatSessionTimeRange(withDisplayTimezone(session, clientTimezone))}</p>
@@ -1166,7 +1175,7 @@ export function ClientDashboardView({
               {showFallSessions ? (
                 <ol id="taito-fall-2026-sessions-list" className="divide-y border-t">
                   {archiveSessions.map((session) =>
-                    renderRoadmapRow(session, isPastSession(session, now)),
+                    renderRoadmapRow(session, isPastSession(session, now), archiveSessions),
                   )}
                 </ol>
               ) : null}

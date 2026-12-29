@@ -1272,11 +1272,15 @@ describe("authenticated role dashboard flows", () => {
       const archiveToggle = screen.getByTestId("taito-fall-2026-sessions-toggle");
       expect(archiveToggle.textContent).toContain("Fall 2026 sessions (12)");
       fireEvent.click(archiveToggle);
+      expect(screen.getByTestId("roadmap-session-number-term3-feb-5").textContent).toBe("1");
       const archive = document.getElementById("taito-fall-2026-sessions-list")!;
       expect(archive.querySelectorAll("li")).toHaveLength(12);
       expect(within(archive).getAllByText(/October 2, 2026/)).toHaveLength(1);
       expect(within(archive).getByText("Friday, December 18, 2026")).toBeTruthy();
       expect(within(archive).getAllByText(/October 23, 2026/)).toHaveLength(1);
+      expect(within(archive).getByTestId("roadmap-session-number-tokyo-2026-10-02").textContent).toBe("1");
+      expect(within(archive).getByTestId("roadmap-session-number-tokyo-2026-10-23").textContent).toBe("4");
+      expect(within(archive).getByTestId("roadmap-session-number-tokyo-2026-12-18").textContent).toBe("12");
       fireEvent.click(archiveToggle);
       expect(document.getElementById("taito-fall-2026-sessions-list")).toBeNull();
     } finally {
