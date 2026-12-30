@@ -36,9 +36,13 @@ import {
   type CollectionStub,
   type ParsedBankRecord,
 } from "./sat-bank-import.ts";
-import { choiceTextsMatch, remapStoredChoiceLetter } from "./choice-letter-remap.ts";
+import {
+  choiceTextsMatch,
+  remapStoredChoiceLetter,
+} from "./choice-letter-remap.ts";
 import { originalHardSatBankRecords } from "./original-hard-sat.ts";
 import { oct30HardRwBankRecords } from "./oct30-hard-rw.ts";
+import { taitoTerm3ExpressionBankRecords } from "./taito-term3-expression.ts";
 import {
   auditQuizItems,
   auditStudentQuizItem,
@@ -102,7 +106,10 @@ import {
   shouldPersistSessionWeaknessGroups,
   weaknessGroupsNeedRebuild,
 } from "./sat-bank-weakness.ts";
-import { isEnglishSessionSubject, isTaitoFirstSatSession } from "./session-schedule.ts";
+import {
+  isEnglishSessionSubject,
+  isTaitoFirstSatSession,
+} from "./session-schedule.ts";
 import { isBrokenEmptyAttempt } from "./student-attempt-guards.ts";
 import {
   assignmentChoices,
@@ -134,7 +141,11 @@ export const SAT_BANK_IMPORT_ROOT = resolveCollegeBoardRoot();
 
 function asFiniteNumber(value: unknown, fallback = 0): number {
   if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) {
+  if (
+    typeof value === "string" &&
+    value.trim() &&
+    Number.isFinite(Number(value))
+  ) {
     return Number(value);
   }
   return fallback;
@@ -162,12 +173,18 @@ function choiceLetters(value: unknown): Array<{ id: string; text: string }> {
   });
 }
 
-function asChoices(value: unknown): Array<{ id: string; label: string; text: string }> {
+function asChoices(
+  value: unknown,
+): Array<{ id: string; label: string; text: string }> {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item) => {
     if (!item || typeof item !== "object") return [];
     const row = item as { id?: unknown; label?: unknown; text?: unknown };
-    if (typeof row.id !== "string" || typeof row.label !== "string" || typeof row.text !== "string") {
+    if (
+      typeof row.id !== "string" ||
+      typeof row.label !== "string" ||
+      typeof row.text !== "string"
+    ) {
       return [];
     }
     return [{ id: row.id, label: row.label, text: row.text }];
@@ -247,7 +264,9 @@ function assignmentItemForLiveAudit(
     choices: question.choices,
     questionType: question.questionType,
     correctAnswer: question.correctAnswer,
-    extractGaps: question.extractGaps ?? ((bank?.extractGaps ?? {}) as Record<string, unknown>),
+    extractGaps:
+      question.extractGaps ??
+      ((bank?.extractGaps ?? {}) as Record<string, unknown>),
     examFamily: bank?.examFamily,
     section: bank?.section,
     subject: question.subject,
@@ -256,7 +275,9 @@ function assignmentItemForLiveAudit(
   });
 }
 
-function formatDiagnosticAssignBlock(composition: DiagnosticComposition): string {
+function formatDiagnosticAssignBlock(
+  composition: DiagnosticComposition,
+): string {
   const reasons = Object.entries(composition.shortfall.reasons)
     .sort((left, right) => right[1] - left[1])
     .slice(0, 6)
@@ -278,7 +299,9 @@ async function walkExtractFiles(root: string): Promise<string[]> {
   return listOfficialExtractFiles(root);
 }
 
-async function collectionStubs(rootDir = SAT_BANK_IMPORT_ROOT): Promise<CollectionStub[]> {
+async function collectionStubs(
+  rootDir = SAT_BANK_IMPORT_ROOT,
+): Promise<CollectionStub[]> {
   try {
     const text = await readFile(path.join(rootDir, "manifest.json"), "utf8");
     const packs = parseCollegeBoardManifest(text);
@@ -322,7 +345,8 @@ export async function ensureStagedCollections(): Promise<number> {
       .where(eq(examSourceAssetsTable.collectionId, collectionId));
     for (const asset of stub.assets) {
       const already = existingAssets.some(
-        (row) => row.kind === asset.kind && row.resourceUrl === asset.resourceUrl,
+        (row) =>
+          row.kind === asset.kind && row.resourceUrl === asset.resourceUrl,
       );
       if (already) continue;
       await db.insert(examSourceAssetsTable).values({
@@ -373,7 +397,12 @@ async function upsertAssets(
     .from(examSourceAssetsTable)
     .where(eq(examSourceAssetsTable.collectionId, collectionId));
   for (const asset of assets) {
-    if (existing.some((row) => row.kind === asset.kind && row.resourceUrl === asset.resourceUrl)) {
+    if (
+      existing.some(
+        (row) =>
+          row.kind === asset.kind && row.resourceUrl === asset.resourceUrl,
+      )
+    ) {
       continue;
     }
     await db.insert(examSourceAssetsTable).values({
@@ -423,11 +452,14 @@ export async function upsertBankRecords(records: ParsedBankRecord[]): Promise<{
       updatedAt: new Date(),
     };
     const [existing] = await db
-      .select({ id: bankQuestionsTable.id })
+      .select()
       .from(bankQuestionsTable)
       .where(eq(bankQuestionsTable.sourceKey, record.sourceKey))
       .limit(1);
     if (existing) {
+      if (bankRecordMatchesExisting(existing, values)) {
+        continue;
+      }
       await db
         .update(bankQuestionsTable)
         .set(values)
@@ -447,9 +479,73 @@ export async function upsertBankRecords(records: ParsedBankRecord[]): Promise<{
       }
       inserted += 1;
     }
-    await refreshCollectionExtractStatus(collection.id);
+    if (!existing || !bankRecordMatchesExisting(existing, values)) {
+      await refreshCollectionExtractStatus(collection.id);
+    }
   }
   return { inserted, updated };
+}
+
+function stableJson(value: unknown): string {
+  return JSON.stringify(value ?? null);
+}
+
+function bankRecordMatchesExisting(
+  existing: typeof bankQuestionsTable.$inferSelect,
+  values: {
+    collectionId: string;
+    examFamily: string;
+    examVariant: string | null;
+    practiceTestNumber: number | null;
+    formCode: string | null;
+    section: string;
+    module: number;
+    questionNumber: number;
+    position: number;
+    prompt: string;
+    stimulus: string | null;
+    choices: unknown;
+    correctAnswer: string;
+    officialExplanation: string;
+    figures: unknown;
+    scoring: unknown;
+    skill: string | null;
+    domain: string | null;
+    difficulty: string | null;
+    questionType: string;
+    estimatedSeconds: number;
+    sourceKind: string;
+    extractGaps: unknown;
+    sourceFiles: unknown;
+  },
+): boolean {
+  return (
+    existing.collectionId === values.collectionId &&
+    existing.examFamily === values.examFamily &&
+    (existing.examVariant ?? null) === (values.examVariant ?? null) &&
+    (existing.practiceTestNumber ?? null) ===
+      (values.practiceTestNumber ?? null) &&
+    (existing.formCode ?? null) === (values.formCode ?? null) &&
+    existing.section === values.section &&
+    Number(existing.module) === Number(values.module) &&
+    Number(existing.questionNumber) === Number(values.questionNumber) &&
+    Number(existing.position) === Number(values.position) &&
+    existing.prompt === values.prompt &&
+    (existing.stimulus ?? null) === (values.stimulus ?? null) &&
+    stableJson(existing.choices) === stableJson(values.choices) &&
+    existing.correctAnswer === values.correctAnswer &&
+    existing.officialExplanation === values.officialExplanation &&
+    stableJson(existing.figures) === stableJson(values.figures) &&
+    stableJson(existing.scoring) === stableJson(values.scoring) &&
+    (existing.skill ?? null) === (values.skill ?? null) &&
+    (existing.domain ?? null) === (values.domain ?? null) &&
+    (existing.difficulty ?? null) === (values.difficulty ?? null) &&
+    existing.questionType === values.questionType &&
+    Number(existing.estimatedSeconds) === Number(values.estimatedSeconds) &&
+    existing.sourceKind === values.sourceKind &&
+    stableJson(existing.extractGaps) === stableJson(values.extractGaps) &&
+    stableJson(existing.sourceFiles) === stableJson(values.sourceFiles)
+  );
 }
 
 async function refreshCollectionExtractStatus(collectionId: string) {
@@ -481,17 +577,21 @@ export async function importCollegeBoardExtracts(input: {
   skipped: number;
   duplicatesInFile: number;
   collectionsEnsured: number;
-  linkedRefresh: (LinkedRefreshCounts & {
-    droppedUnusable?: number;
-    assignmentsTouched?: number;
-  }) | null;
+  linkedRefresh:
+    | (LinkedRefreshCounts & {
+        droppedUnusable?: number;
+        assignmentsTouched?: number;
+      })
+    | null;
 }> {
   const collectionsEnsured = await ensureStagedCollections();
   const parsed = input.payloadText
     ? parseCollegeBoardPayload(input.payloadText, input.payloadSource ?? "body")
     : { records: [] as ParsedBankRecord[], skipped: [], duplicatesInFile: [] };
   let filesScanned = 0;
-  const rootDir = resolveCollegeBoardRoot(input.rootDir ?? SAT_BANK_IMPORT_ROOT);
+  const rootDir = resolveCollegeBoardRoot(
+    input.rootDir ?? SAT_BANK_IMPORT_ROOT,
+  );
   if (!input.payloadText) {
     const files = await walkExtractFiles(rootDir);
     filesScanned = files.length;
@@ -524,14 +624,17 @@ export async function importCollegeBoardExtracts(input: {
   }
   const { inserted, updated } = await upsertBankRecords([...unique.values()]);
   const linkedRefresh =
-    input.refreshLinked === false ? null : await refreshLinkedQuestionsFromBank();
+    input.refreshLinked === false
+      ? null
+      : await refreshLinkedQuestionsFromBank();
   return {
     rootDir,
     filesScanned,
     inserted,
     updated,
     skipped: parsed.skipped.length,
-    duplicatesInFile: parsed.duplicatesInFile.length + (parsed.records.length - unique.size),
+    duplicatesInFile:
+      parsed.duplicatesInFile.length + (parsed.records.length - unique.size),
     collectionsEnsured,
     linkedRefresh,
   };
@@ -554,7 +657,9 @@ async function loadOfficialExtractRecords(rootDir: string): Promise<{
   return { filesScanned: files.length, records, duplicatesInFile };
 }
 
-function existingReimportRow(row: typeof bankQuestionsTable.$inferSelect): ExistingBankReimportRow {
+function existingReimportRow(
+  row: typeof bankQuestionsTable.$inferSelect,
+): ExistingBankReimportRow {
   return {
     ...reimportContentFromRecord({
       sourceKey: row.sourceKey,
@@ -596,13 +701,18 @@ function existingReimportRow(row: typeof bankQuestionsTable.$inferSelect): Exist
   };
 }
 
-async function questionIdsOnAttemptedSets(questionIds: readonly string[]): Promise<Set<string>> {
+async function questionIdsOnAttemptedSets(
+  questionIds: readonly string[],
+): Promise<Set<string>> {
   const ids = [...new Set(questionIds.filter((id) => id.trim() !== ""))];
   if (ids.length === 0) return new Set();
   const fromAttempts = await db
     .select({ questionId: assignmentQuestionsTable.questionId })
     .from(assignmentQuestionsTable)
-    .innerJoin(attemptsTable, eq(attemptsTable.assignmentId, assignmentQuestionsTable.assignmentId))
+    .innerJoin(
+      attemptsTable,
+      eq(attemptsTable.assignmentId, assignmentQuestionsTable.assignmentId),
+    )
     .where(inArray(assignmentQuestionsTable.questionId, ids));
   const fromResponses = await db
     .select({ questionId: responsesTable.questionId })
@@ -643,9 +753,16 @@ export async function runCollegeBoardReimport(input: {
   rootDir?: string;
   sourceKeys?: readonly string[];
 }): Promise<CollegeBoardReimportReport> {
-  const rootDir = resolveCollegeBoardRoot(input.rootDir ?? SAT_BANK_IMPORT_ROOT);
+  const rootDir = resolveCollegeBoardRoot(
+    input.rootDir ?? SAT_BANK_IMPORT_ROOT,
+  );
   const loaded = await loadOfficialExtractRecords(rootDir);
-  const plannedRecords = [...loaded.records, ...originalHardSatBankRecords(), ...oct30HardRwBankRecords()];
+  const plannedRecords = [
+    ...loaded.records,
+    ...originalHardSatBankRecords(),
+    ...oct30HardRwBankRecords(),
+    ...taitoTerm3ExpressionBankRecords(),
+  ];
   const existingRows = await db.select().from(bankQuestionsTable);
   const plan = planBankReimportDiff({
     records: plannedRecords,
@@ -657,7 +774,9 @@ export async function runCollegeBoardReimport(input: {
       .filter((row) => row.linkedQuestionId)
       .map((row) => [row.sourceKey, row.linkedQuestionId!]),
   );
-  const attemptedQuestions = await questionIdsOnAttemptedSets([...linkedBySource.values()]);
+  const attemptedQuestions = await questionIdsOnAttemptedSets([
+    ...linkedBySource.values(),
+  ]);
   const changed = new Set([...plan.inserts, ...plan.updates]);
   const attemptedSetsUntouched = [...changed].filter((sourceKey) => {
     const linked = linkedBySource.get(sourceKey);
@@ -684,18 +803,28 @@ export async function runCollegeBoardReimport(input: {
 
   const decision = reimportApplySourceKeys(input.sourceKeys ?? [], plan);
   if (!decision.ok) {
-    throw Object.assign(new Error("Reimport source keys must match the JSONL exactly."), {
-      status: 400,
-      rejectedIds: decision.rejectedIds,
-    });
+    throw Object.assign(
+      new Error("Reimport source keys must match the JSONL exactly."),
+      {
+        status: 400,
+        rejectedIds: decision.rejectedIds,
+      },
+    );
   }
-  const recordByKey = new Map(plannedRecords.map((record) => [record.sourceKey, record]));
-  const writable = decision.sourceKeys.filter((sourceKey) => changed.has(sourceKey));
+  const recordByKey = new Map(
+    plannedRecords.map((record) => [record.sourceKey, record]),
+  );
+  const writable = decision.sourceKeys.filter((sourceKey) =>
+    changed.has(sourceKey),
+  );
   const records = writable.flatMap((sourceKey) => {
     const record = recordByKey.get(sourceKey);
     return record ? [record] : [];
   });
-  const written = records.length > 0 ? await upsertBankRecords(records) : { inserted: 0, updated: 0 };
+  const written =
+    records.length > 0
+      ? await upsertBankRecords(records)
+      : { inserted: 0, updated: 0 };
   let questionsRewritten = 0;
   const refreshed = await db
     .select({
@@ -706,7 +835,9 @@ export async function runCollegeBoardReimport(input: {
     .from(bankQuestionsTable)
     .where(inArray(bankQuestionsTable.sourceKey, decision.sourceKeys));
   const stillAttempted = await questionIdsOnAttemptedSets(
-    refreshed.flatMap((row) => (row.linkedQuestionId ? [row.linkedQuestionId] : [])),
+    refreshed.flatMap((row) =>
+      row.linkedQuestionId ? [row.linkedQuestionId] : [],
+    ),
   );
   for (const row of refreshed) {
     if (!writable.includes(row.sourceKey) || !row.linkedQuestionId) continue;
@@ -730,12 +861,18 @@ export async function runCollegeBoardReimport(input: {
       )
       .map((row) => row.sourceKey),
     attemptedSetsUntouched: refreshed
-      .filter((row) => row.linkedQuestionId && stillAttempted.has(row.linkedQuestionId))
+      .filter(
+        (row) =>
+          row.linkedQuestionId && stillAttempted.has(row.linkedQuestionId),
+      )
       .map((row) => row.sourceKey),
   };
 }
 
-let officialImportPromise: Promise<{ imported: boolean; officialCount: number }> | null = null;
+let officialImportPromise: Promise<{
+  imported: boolean;
+  officialCount: number;
+}> | null = null;
 
 export async function ensureOfficialExtractsImported(): Promise<{
   imported: boolean;
@@ -779,9 +916,21 @@ async function remapStoredLettersBeforeChoiceRewrite(
     .from(responsesTable)
     .where(eq(responsesTable.questionId, questionId));
   for (const response of responses) {
-    const finalAnswer = remapStoredChoiceLetter(previous, next, response.finalAnswer);
-    const prediction = remapStoredChoiceLetter(previous, next, response.prediction);
-    if (finalAnswer === response.finalAnswer && prediction === response.prediction) continue;
+    const finalAnswer = remapStoredChoiceLetter(
+      previous,
+      next,
+      response.finalAnswer,
+    );
+    const prediction = remapStoredChoiceLetter(
+      previous,
+      next,
+      response.prediction,
+    );
+    if (
+      finalAnswer === response.finalAnswer &&
+      prediction === response.prediction
+    )
+      continue;
     await db
       .update(responsesTable)
       .set({
@@ -792,7 +941,9 @@ async function remapStoredLettersBeforeChoiceRewrite(
   }
 }
 
-async function materializeBankQuestionInternal(bankQuestionId: string): Promise<{
+async function materializeBankQuestionInternal(
+  bankQuestionId: string,
+): Promise<{
   questionId: string;
   action: "update" | "insert";
 }> {
@@ -847,7 +998,11 @@ async function materializeBankQuestionInternal(bankQuestionId: string): Promise<
       if (isSessionLocalQuestionFork(linked)) {
         return { questionId: linked.id, action: "update" };
       }
-      await remapStoredLettersBeforeChoiceRewrite(linked.id, linked.choices, content.choices);
+      await remapStoredLettersBeforeChoiceRewrite(
+        linked.id,
+        linked.choices,
+        content.choices,
+      );
       await db
         .update(questionsTable)
         .set({ ...content, tags: bankTags })
@@ -885,7 +1040,9 @@ async function materializeBankQuestionInternal(bankQuestionId: string): Promise<
   return { questionId: created!.id, action: "insert" };
 }
 
-export async function materializeBankQuestion(bankQuestionId: string): Promise<string> {
+export async function materializeBankQuestion(
+  bankQuestionId: string,
+): Promise<string> {
   return (await materializeBankQuestionInternal(bankQuestionId)).questionId;
 }
 
@@ -902,7 +1059,9 @@ async function questionHasResponses(questionId: string): Promise<boolean> {
  * readable, store that repaired text. Questions that already have responses
  * are not rewritten.
  */
-export async function materializeHardSatQuestion(bankQuestionId: string): Promise<string> {
+export async function materializeHardSatQuestion(
+  bankQuestionId: string,
+): Promise<string> {
   const [bank] = await db
     .select()
     .from(bankQuestionsTable)
@@ -910,7 +1069,10 @@ export async function materializeHardSatQuestion(bankQuestionId: string): Promis
     .limit(1);
   if (!bank) throw new Error("Bank question not found");
   const facing = hardSatStudentFacing(toRenderableHardSatInput(bank));
-  if (bank.linkedQuestionId && (await questionHasResponses(bank.linkedQuestionId))) {
+  if (
+    bank.linkedQuestionId &&
+    (await questionHasResponses(bank.linkedQuestionId))
+  ) {
     return bank.linkedQuestionId;
   }
   const questionId = await materializeBankQuestion(bankQuestionId);
@@ -943,7 +1105,12 @@ export async function rematerializeAssignmentLinkedQuestions(
     .where(eq(assignmentQuestionsTable.assignmentId, assignmentId));
   const questionIds = [...new Set(links.map((link) => link.questionId))];
   if (questionIds.length === 0) {
-    return { ...emptyLinkedRefreshCounts(), skippedForks: 0, skippedUnlinked: 0, droppedUnusable: 0 };
+    return {
+      ...emptyLinkedRefreshCounts(),
+      skippedForks: 0,
+      skippedUnlinked: 0,
+      droppedUnusable: 0,
+    };
   }
   const questions = await db
     .select({
@@ -992,10 +1159,19 @@ export async function rematerializeAssignmentLinkedQuestions(
     }
   }
   const droppedUnusable = await dropUnusableAssignmentQuestions(assignmentId);
-  return { updated, skipped, errors, skippedForks, skippedUnlinked, droppedUnusable };
+  return {
+    updated,
+    skipped,
+    errors,
+    skippedForks,
+    skippedUnlinked,
+    droppedUnusable,
+  };
 }
 
-async function dropUnusableAssignmentQuestions(assignmentId: string): Promise<number> {
+async function dropUnusableAssignmentQuestions(
+  assignmentId: string,
+): Promise<number> {
   const links = await db
     .select({
       questionId: assignmentQuestionsTable.questionId,
@@ -1003,7 +1179,10 @@ async function dropUnusableAssignmentQuestions(assignmentId: string): Promise<nu
       question: questionsTable,
     })
     .from(assignmentQuestionsTable)
-    .innerJoin(questionsTable, eq(questionsTable.id, assignmentQuestionsTable.questionId))
+    .innerJoin(
+      questionsTable,
+      eq(questionsTable.id, assignmentQuestionsTable.questionId),
+    )
     .where(eq(assignmentQuestionsTable.assignmentId, assignmentId))
     .orderBy(asc(assignmentQuestionsTable.position));
   if (links.length === 0) return 0;
@@ -1016,12 +1195,16 @@ async function dropUnusableAssignmentQuestions(assignmentId: string): Promise<nu
         links.map((link) => link.questionId),
       ),
     );
-  const bankByQuestion = new Map(banks.map((row) => [row.linkedQuestionId, row]));
+  const bankByQuestion = new Map(
+    banks.map((row) => [row.linkedQuestionId, row]),
+  );
   const keep: Array<{ questionId: string }> = [];
   let dropped = 0;
   for (const link of links) {
     const bank = bankByQuestion.get(link.questionId);
-    const usable = isStudentUsableQuizItem(assignmentItemForLiveAudit(link.question, bank));
+    const usable = isStudentUsableQuizItem(
+      assignmentItemForLiveAudit(link.question, bank),
+    );
     if (usable) keep.push({ questionId: link.questionId });
     else dropped += 1;
   }
@@ -1065,7 +1248,10 @@ export async function diagnosticCompositionForAssignment(
   const questions =
     questionIds.length === 0
       ? []
-      : await db.select().from(questionsTable).where(inArray(questionsTable.id, questionIds));
+      : await db
+          .select()
+          .from(questionsTable)
+          .where(inArray(questionsTable.id, questionIds));
   const banks =
     questionIds.length === 0
       ? []
@@ -1073,7 +1259,9 @@ export async function diagnosticCompositionForAssignment(
           .select()
           .from(bankQuestionsTable)
           .where(inArray(bankQuestionsTable.linkedQuestionId, questionIds));
-  const bankByQuestion = new Map(banks.map((row) => [row.linkedQuestionId, row]));
+  const bankByQuestion = new Map(
+    banks.map((row) => [row.linkedQuestionId, row]),
+  );
   const selected = questions.map((question) => {
     const bank = bankByQuestion.get(question.id);
     return {
@@ -1150,9 +1338,14 @@ export async function dropUnusableQuestionsFromLiveAssignments(): Promise<{
  * Archive a pre-work row only when it has no attempts. Attempt rows stay as they are.
  * Lock the assignment, recount, and update status in one transaction.
  */
-async function archiveAssignmentIfUnattempted(sessionId: string, assignmentId: string) {
+async function archiveAssignmentIfUnattempted(
+  sessionId: string,
+  assignmentId: string,
+) {
   await db.transaction(async (tx) => {
-    await tx.execute(sql`select id from assignments where id = ${assignmentId} for update`);
+    await tx.execute(
+      sql`select id from assignments where id = ${assignmentId} for update`,
+    );
     const [{ count }] = await tx
       .select({ count: sql<number>`count(*)` })
       .from(attemptsTable)
@@ -1198,7 +1391,10 @@ export async function loadRoutineSatFormPool(): Promise<RoutineFormQuestion[]> {
   const rows = await db
     .select()
     .from(bankQuestionsTable)
-    .orderBy(asc(bankQuestionsTable.position), asc(bankQuestionsTable.questionNumber));
+    .orderBy(
+      asc(bankQuestionsTable.position),
+      asc(bankQuestionsTable.questionNumber),
+    );
   const usable = rows.filter((row) => {
     if (row.sourceKind === "original_hard") return false;
     if (!isOfficialSatExtract(row)) return false;
@@ -1337,7 +1533,10 @@ export async function assignPreworkFromBank(input: {
   let pool = await db
     .select()
     .from(bankQuestionsTable)
-    .orderBy(asc(bankQuestionsTable.position), asc(bankQuestionsTable.questionNumber));
+    .orderBy(
+      asc(bankQuestionsTable.position),
+      asc(bankQuestionsTable.questionNumber),
+    );
   if (explicitIds) {
     const allowed = new Set(input.bankQuestionIds);
     pool = pool.filter((row) => allowed.has(row.id));
@@ -1351,7 +1550,9 @@ export async function assignPreworkFromBank(input: {
   }
   // SAT sessions never take IELTS (or other non-SAT) bank rows, even from an
   // explicit collection or id list. IELTS goes to Taito's English sessions only.
-  pool = pool.filter((row) => isSatExamFamily(row.examFamily) && !isIeltsContent(row));
+  pool = pool.filter(
+    (row) => isSatExamFamily(row.examFamily) && !isIeltsContent(row),
+  );
   pool = pool.filter((row) =>
     isAssignableBankItem({
       prompt: row.prompt,
@@ -1379,7 +1580,9 @@ export async function assignPreworkFromBank(input: {
       correctAnswer: row.correctAnswer,
     }),
   );
-  pool = pool.filter((row) => isStudentUsableQuizItem(bankRowForDiagnostic(row)));
+  pool = pool.filter((row) =>
+    isStudentUsableQuizItem(bankRowForDiagnostic(row)),
+  );
   const hardMode = homeworkKind === "routine" && input.difficulty === "hard";
   if (!hardMode) {
     pool = pool.filter((row) => row.sourceKind !== "original_hard");
@@ -1399,11 +1602,16 @@ export async function assignPreworkFromBank(input: {
       await db
         .select()
         .from(bankQuestionsTable)
-        .orderBy(asc(bankQuestionsTable.position), asc(bankQuestionsTable.questionNumber))
+        .orderBy(
+          asc(bankQuestionsTable.position),
+          asc(bankQuestionsTable.questionNumber),
+        )
     )
       .filter((row) => order.has(row.id))
       .sort((left, right) => order.get(left.id)! - order.get(right.id)!);
-    pool = plannedRows.filter((row) => isRenderableHardSatItem(toRenderableHardSatInput(row)));
+    pool = plannedRows.filter((row) =>
+      isRenderableHardSatItem(toRenderableHardSatInput(row)),
+    );
     if (pool.length !== plannedIds.length) {
       throw Object.assign(
         new Error(
@@ -1424,12 +1632,19 @@ export async function assignPreworkFromBank(input: {
   const ignoreAssignmentIds = input.archiveAssignmentIds ?? [];
   const seen = session.clientUserId
     ? await loadSeenSatBankUsage(session.clientUserId, ignoreAssignmentIds)
-    : { sourceKeys: new Set<string>(), practiceTests: new Set<number>(), questionIds: new Set<string>(), fingerprints: new Set<string>() };
+    : {
+        sourceKeys: new Set<string>(),
+        practiceTests: new Set<number>(),
+        questionIds: new Set<string>(),
+        fingerprints: new Set<string>(),
+      };
   if (input.excludeSourceKeys) {
-    for (const sourceKey of input.excludeSourceKeys) seen.sourceKeys.add(sourceKey);
+    for (const sourceKey of input.excludeSourceKeys)
+      seen.sourceKeys.add(sourceKey);
   }
   if (input.seenPracticeTests) {
-    for (const testNumber of input.seenPracticeTests) seen.practiceTests.add(testNumber);
+    for (const testNumber of input.seenPracticeTests)
+      seen.practiceTests.add(testNumber);
   }
   pool = pool.filter(
     (row) =>
@@ -1452,7 +1667,10 @@ export async function assignPreworkFromBank(input: {
       { status: 409, shortfall: true },
     );
   }
-  const diagnosticItems = pool.map((row) => ({ ...row, ...bankRowForDiagnostic(row) }));
+  const diagnosticItems = pool.map((row) => ({
+    ...row,
+    ...bankRowForDiagnostic(row),
+  }));
   const composed =
     homeworkKind === "diagnostic"
       ? composeDiagnosticItems(diagnosticItems, {
@@ -1460,19 +1678,30 @@ export async function assignPreworkFromBank(input: {
           allowCrossCollectionFill: !explicitCollection && !explicitIds,
         })
       : null;
-  if (homeworkKind === "diagnostic" && composed && !canAssignDiagnostic(composed.composition, composed.selected)) {
-    throw Object.assign(new Error(formatDiagnosticAssignBlock(composed.composition)), {
-      status: 409,
-      composition: composed.composition,
-      assignBlocked: true,
-    });
+  if (
+    homeworkKind === "diagnostic" &&
+    composed &&
+    !canAssignDiagnostic(composed.composition, composed.selected)
+  ) {
+    throw Object.assign(
+      new Error(formatDiagnosticAssignBlock(composed.composition)),
+      {
+        status: 409,
+        composition: composed.composition,
+        assignBlocked: true,
+      },
+    );
   }
   const explicitOrder = explicitCollection || explicitIds;
   const formDraw = homeworkKind === "routine" && !hardMode && !explicitOrder;
-  const usedPracticeTests = formDraw ? await routineFormUsedPracticeTests(session) : null;
+  const usedPracticeTests = formDraw
+    ? await routineFormUsedPracticeTests(session)
+    : null;
   const selected =
     homeworkKind === "diagnostic"
-      ? (composed?.selected ?? []).map((item) => pool.find((row) => row.id === item.id)!).filter(Boolean)
+      ? (composed?.selected ?? [])
+          .map((item) => pool.find((row) => row.id === item.id)!)
+          .filter(Boolean)
       : hardMode
         ? pool
         : formDraw
@@ -1485,7 +1714,10 @@ export async function assignPreworkFromBank(input: {
                 practiceTestNumber: row.practiceTestNumber,
                 position: row.position,
               })),
-              { seed: session.id, usedPracticeTests: usedPracticeTests ?? new Set() },
+              {
+                seed: session.id,
+                usedPracticeTests: usedPracticeTests ?? new Set(),
+              },
             ).selected.flatMap((item) => {
               const row = pool.find((candidate) => candidate.id === item.id);
               return row ? [row] : [];
@@ -1499,7 +1731,9 @@ export async function assignPreworkFromBank(input: {
                 position: row.position,
               })),
               { preferOriginalOrder: true },
-            ).selected.map((item) => pool.find((row) => row.id === item.id)!).filter(Boolean);
+            )
+              .selected.map((item) => pool.find((row) => row.id === item.id)!)
+              .filter(Boolean);
   const routineItems = hardMode
     ? selected.flatMap((row) => {
         const facing = hardSatStudentFacing(toRenderableHardSatInput(row));
@@ -1524,10 +1758,13 @@ export async function assignPreworkFromBank(input: {
       })
     : selected.map((row) => bankRowForDiagnostic(row));
   const routineComposition =
-    homeworkKind === "routine" ? summarizeDiagnosticComposition(routineItems) : null;
+    homeworkKind === "routine"
+      ? summarizeDiagnosticComposition(routineItems)
+      : null;
   if (
     hardMode &&
-    (selected.length !== HARD_SAT_PREWORK_QUESTIONS || routineItems.length !== selected.length)
+    (selected.length !== HARD_SAT_PREWORK_QUESTIONS ||
+      routineItems.length !== selected.length)
   ) {
     throw Object.assign(
       new Error(
@@ -1539,14 +1776,15 @@ export async function assignPreworkFromBank(input: {
   if (
     hardMode &&
     (auditQuizItems(routineItems).residualJunk > 0 ||
-      routineItems.some((item) => isTrueSprQuizItem(item) || !auditStudentQuizItem(item).ok))
+      routineItems.some(
+        (item) => isTrueSprQuizItem(item) || !auditStudentQuizItem(item).ok,
+      ))
   ) {
     throw Object.assign(
       new Error(
-        formatDiagnosticAssignBlock(routineComposition ?? summarizeDiagnosticComposition([])).replace(
-          "Diagnostic assign blocked",
-          "SAT pre-work assign blocked",
-        ),
+        formatDiagnosticAssignBlock(
+          routineComposition ?? summarizeDiagnosticComposition([]),
+        ).replace("Diagnostic assign blocked", "SAT pre-work assign blocked"),
       ),
       {
         status: 409,
@@ -1558,14 +1796,15 @@ export async function assignPreworkFromBank(input: {
   if (
     homeworkKind === "routine" &&
     !hardMode &&
-    !canAssignCleanStudentQuizSet(routineItems, { allowSingleSection: input.allowSingleSection })
+    !canAssignCleanStudentQuizSet(routineItems, {
+      allowSingleSection: input.allowSingleSection,
+    })
   ) {
     throw Object.assign(
       new Error(
-        formatDiagnosticAssignBlock(routineComposition ?? summarizeDiagnosticComposition([])).replace(
-          "Diagnostic assign blocked",
-          "SAT pre-work assign blocked",
-        ),
+        formatDiagnosticAssignBlock(
+          routineComposition ?? summarizeDiagnosticComposition([]),
+        ).replace("Diagnostic assign blocked", "SAT pre-work assign blocked"),
       ),
       {
         status: 409,
@@ -1671,28 +1910,37 @@ export async function assignPreworkFromBank(input: {
     withinTolerance:
       homeworkKind === "diagnostic"
         ? Boolean(composed?.composition.usable)
-        : selected.length <= 50 && (selected.length >= 30 || selected.length === pool.length),
+        : selected.length <= 50 &&
+          (selected.length >= 30 || selected.length === pool.length),
     extractIncomplete: selected.some((row) => !row.officialExplanation.trim()),
     composition: composed?.composition ?? routineComposition,
     assignBlocked: false,
   };
 }
 
-export async function previewDiagnosticComposition(options: {
-  collectionId?: string | null;
-} = {}): Promise<{
+export async function previewDiagnosticComposition(
+  options: {
+    collectionId?: string | null;
+  } = {},
+): Promise<{
   selectedCount: number;
   composition: DiagnosticComposition;
   assignable: boolean;
 }> {
   await ensureOfficialExtractsImported().catch(() => undefined);
   const collections = await listBankCollections();
-  const collectionId = options.collectionId ?? preferSatDiagnosticCollection(collections)?.id ?? null;
+  const collectionId =
+    options.collectionId ??
+    preferSatDiagnosticCollection(collections)?.id ??
+    null;
   const pool = (
     await db
       .select()
       .from(bankQuestionsTable)
-      .orderBy(asc(bankQuestionsTable.position), asc(bankQuestionsTable.questionNumber))
+      .orderBy(
+        asc(bankQuestionsTable.position),
+        asc(bankQuestionsTable.questionNumber),
+      )
   ).filter(
     (row) =>
       isOfficialSatExtract(row) &&
@@ -1754,13 +2002,13 @@ export async function rescoreBankUsableFlags(): Promise<{
 export async function persistWeaknessGroups(input: {
   sessionId: string;
   attemptId: string;
-    items: Array<{
-      questionId: string;
-      skill: string;
-      domain?: string | null;
-      subject?: string | null;
-      correct: boolean;
-    }>;
+  items: Array<{
+    questionId: string;
+    skill: string;
+    domain?: string | null;
+    subject?: string | null;
+    correct: boolean;
+  }>;
 }): Promise<number> {
   const questionIds = input.items.map((item) => item.questionId);
   const bankRows =
@@ -1816,35 +2064,42 @@ export async function listBankCollections() {
   const collections = await db
     .select()
     .from(examSourceCollectionsTable)
-    .orderBy(asc(examSourceCollectionsTable.examFamily), asc(examSourceCollectionsTable.title));
+    .orderBy(
+      asc(examSourceCollectionsTable.examFamily),
+      asc(examSourceCollectionsTable.title),
+    );
   const questions = await db.select().from(bankQuestionsTable);
   const assets = await db.select().from(examSourceAssetsTable);
-  return collections.filter((collection) => collection.slug !== "original-hard-sat").map((collection) => {
-    const collectionQuestions = questions.filter((row) => row.collectionId === collection.id);
-    return {
-      id: collection.id,
-      examFamily: collection.examFamily,
-      examVariant: collection.examVariant,
-      practiceTestNumber: asFiniteNumberOrNull(collection.practiceTestNumber),
-      formCode: collection.formCode,
-      title: collection.title,
-      slug: collection.slug,
-      notes: collection.notes,
-      extractStatus: collection.extractStatus,
-      questionCount: collectionQuestions.length,
-      officialExplanationCount: collectionQuestions.filter((row) =>
-        row.officialExplanation.trim(),
-      ).length,
-      assets: assets
-        .filter((asset) => asset.collectionId === collection.id)
-        .map((asset) => ({
-          id: asset.id,
-          kind: asset.kind,
-          title: asset.title,
-          resourceUrl: asset.resourceUrl ?? null,
-        })),
-    };
-  });
+  return collections
+    .filter((collection) => collection.slug !== "original-hard-sat")
+    .map((collection) => {
+      const collectionQuestions = questions.filter(
+        (row) => row.collectionId === collection.id,
+      );
+      return {
+        id: collection.id,
+        examFamily: collection.examFamily,
+        examVariant: collection.examVariant,
+        practiceTestNumber: asFiniteNumberOrNull(collection.practiceTestNumber),
+        formCode: collection.formCode,
+        title: collection.title,
+        slug: collection.slug,
+        notes: collection.notes,
+        extractStatus: collection.extractStatus,
+        questionCount: collectionQuestions.length,
+        officialExplanationCount: collectionQuestions.filter((row) =>
+          row.officialExplanation.trim(),
+        ).length,
+        assets: assets
+          .filter((asset) => asset.collectionId === collection.id)
+          .map((asset) => ({
+            id: asset.id,
+            kind: asset.kind,
+            title: asset.title,
+            resourceUrl: asset.resourceUrl ?? null,
+          })),
+      };
+    });
 }
 
 export async function getBankCollection(collectionId: string) {
@@ -1855,7 +2110,10 @@ export async function getBankCollection(collectionId: string) {
     .select()
     .from(bankQuestionsTable)
     .where(eq(bankQuestionsTable.collectionId, collectionId))
-    .orderBy(asc(bankQuestionsTable.position), asc(bankQuestionsTable.questionNumber));
+    .orderBy(
+      asc(bankQuestionsTable.position),
+      asc(bankQuestionsTable.questionNumber),
+    );
   return {
     ...collection,
     questions: questions.map((row) => bankQuestionShape(row)),
@@ -1900,7 +2158,8 @@ export function bankQuestionShape(
           missingChoices?: boolean;
           figurePrimary?: boolean;
         },
-      }) && isStudentUsableQuizItem(bankRowForDiagnostic(row)),
+      }) &&
+      isStudentUsableQuizItem(bankRowForDiagnostic(row)),
     hasOfficialExplanation: Boolean(row.officialExplanation.trim()),
     linkedQuestionId: row.linkedQuestionId,
   };
@@ -1952,7 +2211,9 @@ export async function listBankQuestions(filters: {
   } else if (filters.questionType === "spr") {
     rows = rows.filter((row) => !isTutorQuizMcq(row.questionType));
   }
-  return rows.map((row) => bankQuestionShape(row, { includeKeys: filters.includeKeys }));
+  return rows.map((row) =>
+    bankQuestionShape(row, { includeKeys: filters.includeKeys }),
+  );
 }
 
 async function bankForLinkedQuestion(questionId: string) {
@@ -2010,7 +2271,9 @@ export async function getSessionLesson(sessionId: string) {
       explanation?: string;
     }>;
   } | null;
-  const missedItems = (result?.items ?? []).filter((item) => item.correct === false);
+  const missedItems = (result?.items ?? []).filter(
+    (item) => item.correct === false,
+  );
   // A perfect result has no weakness rows. Rebuilding on every read writes
   // during GET and can leave the lesson request hanging.
   if (
@@ -2078,7 +2341,10 @@ export async function getSessionLesson(sessionId: string) {
   const retryQuestions =
     retryQuestionIds.length === 0
       ? []
-      : await db.select().from(questionsTable).where(inArray(questionsTable.id, retryQuestionIds));
+      : await db
+          .select()
+          .from(questionsTable)
+          .where(inArray(questionsTable.id, retryQuestionIds));
   const retryQuestionById = new Map(retryQuestions.map((row) => [row.id, row]));
   const retryBankIds = [
     ...new Set(
@@ -2090,7 +2356,10 @@ export async function getSessionLesson(sessionId: string) {
   const retryBanks =
     retryBankIds.length === 0
       ? []
-      : await db.select().from(bankQuestionsTable).where(inArray(bankQuestionsTable.id, retryBankIds));
+      : await db
+          .select()
+          .from(bankQuestionsTable)
+          .where(inArray(bankQuestionsTable.id, retryBankIds));
   const retryBankById = new Map(retryBanks.map((row) => [row.id, row]));
   const lessonQuiz = {
     assignmentTitle: assignment?.title,
@@ -2151,7 +2420,9 @@ export async function getSessionLesson(sessionId: string) {
         ? retryBankById.get(row.retryBankQuestionId)
         : undefined;
       const choices =
-        assignmentChoices(question?.choices) ?? assignmentChoices(bank?.choices) ?? [];
+        assignmentChoices(question?.choices) ??
+        assignmentChoices(bank?.choices) ??
+        [];
       const safe = question
         ? studentRetryShape({
             id: question.id,
@@ -2188,8 +2459,14 @@ export async function getSessionLesson(sessionId: string) {
       const reveal = lessonRetryReveal({
         outcome: row.outcome,
         studentAnswer: row.studentAnswer,
-        correctAnswer: firstPresentText(question?.correctAnswer, bank?.correctAnswer),
-        explanation: firstPresentText(question?.explanation, bank?.officialExplanation),
+        correctAnswer: firstPresentText(
+          question?.correctAnswer,
+          bank?.correctAnswer,
+        ),
+        explanation: firstPresentText(
+          question?.explanation,
+          bank?.officialExplanation,
+        ),
       });
       return {
         id: row.id,
@@ -2212,14 +2489,22 @@ export async function getSessionLesson(sessionId: string) {
   };
 }
 
-async function usedSourceKeysForStudent(studentUserId: string): Promise<Set<string>> {
+async function usedSourceKeysForStudent(
+  studentUserId: string,
+): Promise<Set<string>> {
   const usedRows = await db
     .select({ sourceKey: bankQuestionsTable.sourceKey })
     .from(assignmentQuestionsTable)
-    .innerJoin(attemptsTable, eq(attemptsTable.assignmentId, assignmentQuestionsTable.assignmentId))
+    .innerJoin(
+      attemptsTable,
+      eq(attemptsTable.assignmentId, assignmentQuestionsTable.assignmentId),
+    )
     .innerJoin(
       bankQuestionsTable,
-      eq(bankQuestionsTable.linkedQuestionId, assignmentQuestionsTable.questionId),
+      eq(
+        bankQuestionsTable.linkedQuestionId,
+        assignmentQuestionsTable.questionId,
+      ),
     )
     .where(eq(attemptsTable.userId, studentUserId));
   const retryRows = await db
@@ -2229,7 +2514,10 @@ async function usedSourceKeysForStudent(studentUserId: string): Promise<Set<stri
       bankQuestionsTable,
       eq(bankQuestionsTable.id, remediationRetriesTable.retryBankQuestionId),
     )
-    .innerJoin(sessionsTable, eq(sessionsTable.id, remediationRetriesTable.sessionId))
+    .innerJoin(
+      sessionsTable,
+      eq(sessionsTable.id, remediationRetriesTable.sessionId),
+    )
     .where(eq(sessionsTable.clientUserId, studentUserId));
   return new Set(
     [...usedRows, ...retryRows]
@@ -2245,9 +2533,12 @@ export async function requestSimilarRetry(input: {
 }) {
   const lesson = await getSessionLesson(input.sessionId);
   if (!lesson.attemptId) {
-    throw Object.assign(new Error("No submitted pre-work is available for retry."), {
-      status: 409,
-    });
+    throw Object.assign(
+      new Error("No submitted pre-work is available for retry."),
+      {
+        status: 409,
+      },
+    );
   }
   const [session] = await db
     .select()
@@ -2263,7 +2554,9 @@ export async function requestSimilarRetry(input: {
       .limit(1)
   )[0];
   if (!sourceQuestion) {
-    throw Object.assign(new Error("Missed question not found"), { status: 404 });
+    throw Object.assign(new Error("Missed question not found"), {
+      status: 404,
+    });
   }
   const unusedBank = (
     sourceBank
@@ -2273,7 +2566,11 @@ export async function requestSimilarRetry(input: {
           .where(ne(bankQuestionsTable.id, sourceBank.id))
       : await db.select().from(bankQuestionsTable)
   )
-    .filter((row) => row.sourceKind !== "original_hard" && !row.sourceKey.startsWith("original-hard-"))
+    .filter(
+      (row) =>
+        row.sourceKind !== "original_hard" &&
+        !row.sourceKey.startsWith("original-hard-"),
+    )
     .filter((row) => isStudentUsableQuizItem(bankRowForDiagnostic(row)));
   const used = session?.clientUserId
     ? await usedSourceKeysForStudent(session.clientUserId)
@@ -2323,7 +2620,9 @@ export async function requestSimilarRetry(input: {
   }
 
   if (decision.kind === "bank") {
-    const retryQuestionId = await materializeBankQuestion(decision.candidate.id);
+    const retryQuestionId = await materializeBankQuestion(
+      decision.candidate.id,
+    );
     const [question] = await db
       .select()
       .from(questionsTable)
@@ -2372,7 +2671,8 @@ export async function requestSimilarRetry(input: {
     count: 1,
     skill: sourceQuestion.skill,
     difficulty:
-      sourceQuestion.difficulty === "hard" || sourceQuestion.difficulty === "easy"
+      sourceQuestion.difficulty === "hard" ||
+      sourceQuestion.difficulty === "easy"
         ? sourceQuestion.difficulty
         : "medium",
     sourceText: `${sourceQuestion.skill}. Write an original analogous item. Do not copy official SAT wording.`,
@@ -2401,7 +2701,8 @@ export async function requestSimilarRetry(input: {
     await db.insert(bankAiAnnotationsTable).values({
       bankQuestionId: sourceBank.id,
       studentFeedback: `Retry drafted for a ${sourceQuestion.skill} miss. Official explanation stays on the original item.`,
-      tutorGuidance: "Use the analogous item only after the official miss is taught.",
+      tutorGuidance:
+        "Use the analogous item only after the official miss is taught.",
       skillWeaknessAnalysis: sourceQuestion.skill,
       analogousProblemPrompt: draft.prompt,
       generatedBy: "openai",
@@ -2452,9 +2753,12 @@ export async function recordRetryOutcome(input: {
     throw Object.assign(new Error("Retry not found"), { status: 404 });
   }
   if (!retry.retryQuestionId) {
-    throw Object.assign(new Error("This retry was blocked and has no question to grade."), {
-      status: 409,
-    });
+    throw Object.assign(
+      new Error("This retry was blocked and has no question to grade."),
+      {
+        status: 409,
+      },
+    );
   }
   const [question] = await db
     .select()
@@ -2472,7 +2776,8 @@ export async function recordRetryOutcome(input: {
         .limit(1)
     : [];
   const correctAnswer =
-    firstPresentText(question.correctAnswer, bank?.correctAnswer) ?? question.correctAnswer;
+    firstPresentText(question.correctAnswer, bank?.correctAnswer) ??
+    question.correctAnswer;
   const graded = retryOutcomeFromAnswer({
     studentAnswer: input.studentAnswer,
     correctAnswer,
@@ -2498,10 +2803,18 @@ export async function recordRetryOutcome(input: {
 
 async function deleteAttemptsByIds(attemptIds: string[]): Promise<number> {
   if (attemptIds.length === 0) return 0;
-  await db.delete(questionReportsTable).where(inArray(questionReportsTable.attemptId, attemptIds));
-  await db.delete(reviewQueueTable).where(inArray(reviewQueueTable.attemptId, attemptIds));
-  await db.delete(timerEventsTable).where(inArray(timerEventsTable.attemptId, attemptIds));
-  await db.delete(responsesTable).where(inArray(responsesTable.attemptId, attemptIds));
+  await db
+    .delete(questionReportsTable)
+    .where(inArray(questionReportsTable.attemptId, attemptIds));
+  await db
+    .delete(reviewQueueTable)
+    .where(inArray(reviewQueueTable.attemptId, attemptIds));
+  await db
+    .delete(timerEventsTable)
+    .where(inArray(timerEventsTable.attemptId, attemptIds));
+  await db
+    .delete(responsesTable)
+    .where(inArray(responsesTable.attemptId, attemptIds));
   await db
     .delete(adaptiveRecommendationsTable)
     .where(inArray(adaptiveRecommendationsTable.sourceAttemptId, attemptIds));
@@ -2536,8 +2849,12 @@ export type ClearHomeworkScope = {
   assignmentId?: string;
 };
 
-function homeworkPhase(deliveryPhase: string | null | undefined): HomeworkDeliveryPhase {
-  return deliveryPhase === "during_session" ? "during_session" : "before_session";
+function homeworkPhase(
+  deliveryPhase: string | null | undefined,
+): HomeworkDeliveryPhase {
+  return deliveryPhase === "during_session"
+    ? "during_session"
+    : "before_session";
 }
 
 /**
@@ -2569,7 +2886,9 @@ export async function clearSessionHomeworkAttempts(
   if (scope.assignmentId) {
     const match = rows.find((row) => row.id === scope.assignmentId);
     if (!match) {
-      throw Object.assign(new Error("Assignment is not on this session"), { status: 404 });
+      throw Object.assign(new Error("Assignment is not on this session"), {
+        status: 404,
+      });
     }
     phase = homeworkPhase(match.deliveryPhase);
     if (scope.deliveryPhase && phase !== scope.deliveryPhase) {
@@ -2583,7 +2902,8 @@ export async function clearSessionHomeworkAttempts(
     assignments = rows.filter((row) => row.deliveryPhase === "during_session");
   } else {
     assignments = rows.filter(
-      (row) => row.deliveryPhase === "before_session" && row.status !== "archived",
+      (row) =>
+        row.deliveryPhase === "before_session" && row.status !== "archived",
     );
   }
   const assignmentIds = assignments.map((row) => row.id);
@@ -2594,8 +2914,13 @@ export async function clearSessionHomeworkAttempts(
           .select({ id: attemptsTable.id })
           .from(attemptsTable)
           .where(inArray(attemptsTable.assignmentId, assignmentIds));
-  const deletedAttempts = await deleteAttemptsByIds(attempts.map((row) => row.id));
-  if (phase === "before_session" && assignments.some((row) => row.status !== "archived")) {
+  const deletedAttempts = await deleteAttemptsByIds(
+    attempts.map((row) => row.id),
+  );
+  if (
+    phase === "before_session" &&
+    assignments.some((row) => row.status !== "archived")
+  ) {
     await db
       .update(sessionsTable)
       .set({ hasHomework: true, updatedAt: new Date() })
@@ -2605,7 +2930,8 @@ export async function clearSessionHomeworkAttempts(
     sessionId,
     assignmentIds,
     deletedAttempts,
-    keptAssignments: assignments.filter((row) => row.status !== "archived").length,
+    keptAssignments: assignments.filter((row) => row.status !== "archived")
+      .length,
     deliveryPhase: phase,
   };
 }
@@ -2624,8 +2950,12 @@ export async function resetSessionPreworkState(sessionId: string): Promise<{
           .select({ id: attemptsTable.id })
           .from(attemptsTable)
           .where(inArray(attemptsTable.assignmentId, assignmentIds));
-  const deletedAttempts = await deleteAttemptsByIds(attempts.map((row) => row.id));
-  await db.delete(sessionPreworkPlansTable).where(eq(sessionPreworkPlansTable.sessionId, sessionId));
+  const deletedAttempts = await deleteAttemptsByIds(
+    attempts.map((row) => row.id),
+  );
+  await db
+    .delete(sessionPreworkPlansTable)
+    .where(eq(sessionPreworkPlansTable.sessionId, sessionId));
   let archivedAssignments = 0;
   for (const row of assignments) {
     if (row.status === "archived") continue;
@@ -2646,7 +2976,9 @@ export async function resetSessionPreworkState(sessionId: string): Promise<{
   };
 }
 
-export async function clearBrokenEmptyPreworkAttempts(sessionId: string): Promise<number> {
+export async function clearBrokenEmptyPreworkAttempts(
+  sessionId: string,
+): Promise<number> {
   const assignments = await beforeSessionAssignments(sessionId);
   const assignmentIds = assignments.map((row) => row.id);
   if (assignmentIds.length === 0) return 0;
@@ -2660,7 +2992,9 @@ export async function clearBrokenEmptyPreworkAttempts(sessionId: string): Promis
       .select({ finalAnswer: responsesTable.finalAnswer })
       .from(responsesTable)
       .where(eq(responsesTable.attemptId, attempt.id));
-    const answeredCount = responses.filter((row) => row.finalAnswer?.trim()).length;
+    const answeredCount = responses.filter((row) =>
+      row.finalAnswer?.trim(),
+    ).length;
     if (isBrokenEmptyAttempt({ status: attempt.status, answeredCount })) {
       brokenIds.push(attempt.id);
     }
@@ -2668,7 +3002,9 @@ export async function clearBrokenEmptyPreworkAttempts(sessionId: string): Promis
   return deleteAttemptsByIds(brokenIds);
 }
 
-export async function findTaitoFirstSatSession(): Promise<typeof sessionsTable.$inferSelect | null> {
+export async function findTaitoFirstSatSession(): Promise<
+  typeof sessionsTable.$inferSelect | null
+> {
   const sessions = await db.select().from(sessionsTable);
   return sessions.find((session) => isTaitoFirstSatSession(session)) ?? null;
 }
@@ -2688,11 +3024,14 @@ export async function resetTaitoFirstSatPrework(input: {
 }> {
   const session = await findTaitoFirstSatSession();
   if (!session) {
-    throw Object.assign(new Error("October 2 Taito SAT session was not found."), { status: 404 });
+    throw Object.assign(
+      new Error("October 2 Taito SAT session was not found."),
+      { status: 404 },
+    );
   }
-  const existingAssignments = (await beforeSessionAssignments(session.id)).filter(
-    (row) => row.status !== "archived",
-  );
+  const existingAssignments = (
+    await beforeSessionAssignments(session.id)
+  ).filter((row) => row.status !== "archived");
   const existingAssignmentId = existingAssignments[0]?.id ?? null;
   const rematerialized = existingAssignmentId
     ? await rematerializeAssignmentLinkedQuestions(existingAssignmentId)
@@ -2711,7 +3050,9 @@ export async function resetTaitoFirstSatPrework(input: {
     };
   }
   const preview =
-    input.reassignDiagnostic === false ? null : await previewDiagnosticComposition();
+    input.reassignDiagnostic === false
+      ? null
+      : await previewDiagnosticComposition();
   if (preview && !preview.assignable) {
     return {
       sessionId: session.id,
@@ -2735,12 +3076,13 @@ export async function resetTaitoFirstSatPrework(input: {
   const deduped = await dedupeFullLengthDiagnostics(session.courseId);
   return {
     ...reset,
-    archivedAssignments: reset.archivedAssignments + deduped.archivedAssignments,
+    archivedAssignments:
+      reset.archivedAssignments + deduped.archivedAssignments,
     rematerialized,
     reassigned,
     composition: reassigned
       ? await diagnosticCompositionForAssignment(reassigned.assignmentId)
-      : preview?.composition ?? null,
+      : (preview?.composition ?? null),
     assignBlocked: false,
   };
 }
@@ -2772,10 +3114,9 @@ export async function dedupeFullLengthDiagnostics(courseId?: string): Promise<{
           })
           .from(sessionPreworkPlansTable)
           .where(
-            inArray(
-              sessionPreworkPlansTable.sessionId,
-              [...new Set(beforeSession.map((row) => row.sessionId!))],
-            ),
+            inArray(sessionPreworkPlansTable.sessionId, [
+              ...new Set(beforeSession.map((row) => row.sessionId!)),
+            ]),
           );
   const kindByAssignment = new Map(
     plans.map((plan) => [plan.assignmentId, plan.homeworkKind]),
@@ -2816,7 +3157,9 @@ export async function dedupeFullLengthDiagnostics(courseId?: string): Promise<{
     }));
     const keeper = pickDiagnosticKeeper(ranked);
     if (!keeper) continue;
-    const extras = ranked.filter((row) => row.id !== keeper.id && row.status !== "archived");
+    const extras = ranked.filter(
+      (row) => row.id !== keeper.id && row.status !== "archived",
+    );
     if (extras.length === 0) continue;
     sessionsTouched += 1;
     for (const extra of extras) {
@@ -2864,20 +3207,28 @@ export async function syncSessionPreworkAfterAssignmentUpdate(assignment: {
   status: string;
   timeLimitMinutes?: number | null;
 }): Promise<void> {
-  if (!assignment.sessionId || assignment.deliveryPhase !== "before_session") return;
+  if (!assignment.sessionId || assignment.deliveryPhase !== "before_session")
+    return;
   const sessionId = assignment.sessionId;
   if (assignment.status === "published") {
     const siblings = await db
       .select()
       .from(assignmentsTable)
       .where(eq(assignmentsTable.sessionId, sessionId));
-    const homeworkKind = isFullLengthDiagnosticAssignment({ title: assignment.title })
+    const homeworkKind = isFullLengthDiagnosticAssignment({
+      title: assignment.title,
+    })
       ? "diagnostic"
       : ((await homeworkKindForAssignment(assignment.id)) ?? "routine");
     for (const sibling of siblings) {
       if (
         !isDuplicateSessionPrework(
-          { id: assignment.id, title: assignment.title, homeworkKind, status: assignment.status },
+          {
+            id: assignment.id,
+            title: assignment.title,
+            homeworkKind,
+            status: assignment.status,
+          },
           {
             id: sibling.id,
             title: sibling.title,
@@ -2922,7 +3273,9 @@ export async function syncSessionPreworkAfterAssignmentUpdate(assignment: {
           .set(planValues)
           .where(eq(sessionPreworkPlansTable.id, existingPlan.id));
       } else {
-        await db.insert(sessionPreworkPlansTable).values({ sessionId, ...planValues });
+        await db
+          .insert(sessionPreworkPlansTable)
+          .values({ sessionId, ...planValues });
       }
     }
     await db
@@ -2950,8 +3303,12 @@ export async function syncSessionPreworkAfterAssignmentUpdate(assignment: {
       ),
     );
   const next =
-    liveSiblings.find((row) => sessionPreworkDedupeSlot(row.title) === "sat-bank-prework") ??
-    liveSiblings.find((row) => sessionPreworkDedupeSlot(row.title) !== "sat-topic-homework") ??
+    liveSiblings.find(
+      (row) => sessionPreworkDedupeSlot(row.title) === "sat-bank-prework",
+    ) ??
+    liveSiblings.find(
+      (row) => sessionPreworkDedupeSlot(row.title) !== "sat-topic-homework",
+    ) ??
     null;
   const nextPlanId = planAssignmentIdAfterPreworkArchive({
     archivedId: assignment.id,

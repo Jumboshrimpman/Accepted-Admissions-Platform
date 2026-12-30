@@ -17,6 +17,7 @@ import { ensureMichelleOct25ReviewQuiz } from "./lib/michelle-oct25-review-quiz"
 import { ensureMichelleT6MathModules } from "./lib/t6-math-modules";
 import { ensureSophiaTutorLinks } from "./lib/sophia-tutor-links";
 import { ensureTaitoOct23RemainingHomework } from "./lib/taito-oct23-remaining-homework";
+import { ensureTaitoFeb5ExpressionSwap } from "./lib/taito-feb5-expression-swap";
 import { ensureRyoTaitoParentMirror } from "./lib/parent-mirror";
 import { ensureCollegeConsultingProvision } from "./lib/college-consulting-provision";
 import { ensureNikaAllHoursClosed } from "./lib/nika-close-all-hours";
@@ -82,6 +83,11 @@ void ensureRyoTaitoParentMirror()
           ensureTaitoOct23RemainingHomework()
             .then((result) => logger.info(result, "Taito Oct 23 remaining homework ready"))
             .catch((err) => logger.warn({ err }, "Taito Oct 23 remaining homework skipped")),
+        )
+        .then(() =>
+          ensureTaitoFeb5ExpressionSwap()
+            .then((result) => logger.info(result, "Taito Feb 5 expression swap check"))
+            .catch((err) => logger.warn({ err }, "Taito Feb 5 expression swap skipped")),
         )
         .then(() =>
           retireDuplicateXavierIdentities().catch((err) =>
