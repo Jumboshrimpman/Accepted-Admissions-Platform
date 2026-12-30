@@ -39,7 +39,46 @@ export type Feb5SwapCandidate = {
   stimulus: string | null;
   choices: unknown;
   official: boolean;
+  examFamily?: string | null;
+  practiceTestNumber?: number | null;
 };
+
+const GENERIC_SKILLS = new Set([
+  "reading and writing",
+  "sat reading and writing",
+  "sat reading & writing",
+  "skill not in extract",
+  "skill not in pdf",
+]);
+
+const EXCLUDED_OFFICIAL_PRACTICE_TESTS = new Set([4, 5, 6]);
+
+export function collapseQuizText(value: string | null | undefined): string {
+  return (value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function isGenericSkill(skill: string): boolean {
+  return GENERIC_SKILLS.has(skill.trim().toLowerCase());
+}
+
+export function practiceTestFromSourceKey(
+  sourceKey: string | null | undefined,
+): number | null {
+  const match = /(?:^|-)(?:sat-)?pt(\d+)\b/i.exec(sourceKey ?? "");
+  if (!match) return null;
+  const value = Number(match[1]);
+  return Number.isFinite(value) ? value : null;
+}
+
+export function isSatExamFamily(
+  examFamily: string | null | undefined,
+): boolean {
+  return (examFamily ?? "").trim().toLowerCase() === "sat";
+}
+
+export function isPsatSourceKey(sourceKey: string | null | undefined): boolean {
+  return /^psat[-_]/i.test(sourceKey ?? "");
+}
 
 export type Feb5SwapPlan =
   | { action: "unchanged"; reason: string; items: Feb5QuizItem[] }
@@ -56,20 +95,16 @@ export type Feb5SwapPlan =
 export function skillFromPrompt(
   prompt: string | null | undefined,
   skill: string | null | undefined,
+  stimulus?: string | null,
 ): string {
   const labeled = (skill ?? "").trim();
-  if (
-    labeled &&
-    labeled !== "Reading and Writing" &&
-    labeled !== "Skill not in extract"
-  )
-    return labeled;
-  const text = prompt ?? "";
+  if (labeled && !isGenericSkill(labeled)) return labeled;
+  const text = collapseQuizText(`${prompt ?? ""} ${stimulus ?? ""}`);
   if (/most logical transition/i.test(text)) return "Transitions";
   if (/relevant information from the notes/i.test(text))
     return "Rhetorical Synthesis";
   if (/conventions of Standard English/i.test(text))
-    return labeled || "Standard English Conventions";
+    return "Standard English Conventions";
   if (/most logically completes the text/i.test(text)) return "Inferences";
   return labeled;
 }
@@ -77,17 +112,29 @@ export function skillFromPrompt(
 export function isHardExpressionCandidate(item: {
   sourceKey?: string | null;
   sourceKind?: string | null;
+  examFamily?: string | null;
+  practiceTestNumber?: number | null;
   section?: string | null;
   module?: number | null;
   questionNumber?: number | null;
   skill?: string | null;
   prompt?: string | null;
+  stimulus?: string | null;
 }): boolean {
-  const skill = skillFromPrompt(item.prompt, item.skill);
+  const skill = skillFromPrompt(item.prompt, item.skill, item.stimulus);
   if (skill !== "Transitions" && skill !== "Rhetorical Synthesis") return false;
   if (satSection(item.section) !== "rw") return false;
   if (isTaitoTerm3ExpressionSourceKey(item.sourceKey)) return true;
   if ((item.sourceKind ?? "").trim().toLowerCase() === "original_hard")
+    return false;
+  if (!isSatExamFamily(item.examFamily)) return false;
+  if (isPsatSourceKey(item.sourceKey)) return false;
+  const practiceTest =
+    item.practiceTestNumber ?? practiceTestFromSourceKey(item.sourceKey);
+  if (
+    practiceTest != null &&
+    EXCLUDED_OFFICIAL_PRACTICE_TESTS.has(practiceTest)
+  )
     return false;
   if (
     !isOfficialModule2BankItem({ section: item.section, module: item.module })
@@ -112,7 +159,11 @@ export function feb5QuizAlreadySwapped(
   items: readonly Feb5QuizItem[],
 ): boolean {
   if (items.length !== TAITO_FEB5_QUIZ_COUNT) return false;
-  const counts = skillCounts(items);
+  const counts = skillCounts(
+    items.map((item) => ({
+      skill: skillFromPrompt(item.prompt, item.skill, item.stimulus),
+    })),
+  );
   const transitions = counts.Transitions ?? 0;
   const synthesis = counts["Rhetorical Synthesis"] ?? 0;
   const inferences = counts.Inferences ?? 0;
@@ -125,8 +176,6 @@ export function feb5QuizAlreadySwapped(
     synthesis >= TAITO_FEB5_SWAP_SYNTHESIS &&
     inferences === 3 &&
     conventions >= 2 &&
-    (boundaries >= 1 || unlabeled >= 1) &&
-    (form >= 1 || unlabeled >= 1) &&
     conventions + inferences + transitions + synthesis === TAITO_FEB5_QUIZ_COUNT
   );
 }
@@ -193,16 +242,23 @@ function pickSkill(
   count: number,
   used: Set<string>,
 ): Feb5SwapCandidate[] {
-  const official = pool.filter(
-    (item) =>
-      item.skill === skill && item.official && !used.has(item.sourceKey),
-  );
   const original = pool.filter(
     (item) =>
-      item.skill === skill && !item.official && !used.has(item.sourceKey),
+      item.skill === skill &&
+      !item.official &&
+      isTaitoTerm3ExpressionSourceKey(item.sourceKey) &&
+      !used.has(item.sourceKey),
+  );
+  const official = pool.filter(
+    (item) =>
+      item.skill === skill &&
+      item.official &&
+      isSatExamFamily(item.examFamily ?? "sat") &&
+      !isPsatSourceKey(item.sourceKey) &&
+      !used.has(item.sourceKey),
   );
   const picked: Feb5SwapCandidate[] = [];
-  for (const item of [...official, ...original]) {
+  for (const item of [...original, ...official]) {
     if (picked.length >= count) break;
     picked.push(item);
     used.add(item.sourceKey);
@@ -211,9 +267,10 @@ function pickSkill(
 }
 
 /**
- * Plan the Feb 5 swap. Official unused hard Transitions / Rhetorical Synthesis
- * items are preferred; Term 3 originals fill the rest. Conventions that stay
- * keep a mix of Boundaries and Form, Structure, and Sense. Inferences stay.
+ * Plan the Feb 5 swap. Term 3 original hard items are preferred; unused
+ * official SAT Module 2 hard items outside practice tests 4–6 fill any gap.
+ * PSAT items stay out. Conventions that stay keep a mix when both subtypes
+ * are labeled. Inferences stay.
  */
 export function planTaitoFeb5ExpressionSwap(input: {
   attemptCount: number;
@@ -222,7 +279,7 @@ export function planTaitoFeb5ExpressionSwap(input: {
 }): Feb5SwapPlan {
   const items = input.items.map((item) => ({
     ...item,
-    skill: skillFromPrompt(item.prompt, item.skill),
+    skill: skillFromPrompt(item.prompt, item.skill, item.stimulus),
   }));
   if (input.attemptCount > 0) {
     return { action: "blocked", reason: "attempted", items };

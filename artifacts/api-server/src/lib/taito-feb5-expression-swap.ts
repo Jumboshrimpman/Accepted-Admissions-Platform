@@ -101,7 +101,7 @@ async function loadAssignmentItems(
     return {
       questionId: row.questionId,
       sourceKey: row.sourceKey || tagged || row.questionId,
-      skill: skillFromPrompt(row.prompt, row.skill),
+      skill: skillFromPrompt(row.prompt, row.skill, row.stimulus),
       prompt: row.prompt,
       stimulus: row.stimulus,
       choices: row.choices,
@@ -130,6 +130,9 @@ async function loadExpressionCandidates(
         questionNumber: Number(row.questionNumber),
         skill: row.skill,
         prompt: row.prompt,
+        stimulus: row.stimulus,
+        examFamily: row.examFamily,
+        practiceTestNumber: row.practiceTestNumber,
       })
     ) {
       continue;
@@ -151,15 +154,17 @@ async function loadExpressionCandidates(
     candidates.push({
       bankId: row.id,
       sourceKey: row.sourceKey,
-      skill: skillFromPrompt(row.prompt, row.skill),
+      skill: skillFromPrompt(row.prompt, row.skill, row.stimulus),
       prompt: row.prompt,
       stimulus: row.stimulus,
       choices: row.choices,
       official: (row.sourceKind ?? "").trim().toLowerCase() !== "original_hard",
+      examFamily: row.examFamily,
+      practiceTestNumber: row.practiceTestNumber,
     });
   }
   candidates.sort((left, right) => {
-    if (left.official !== right.official) return left.official ? -1 : 1;
+    if (left.official !== right.official) return left.official ? 1 : -1;
     return left.sourceKey.localeCompare(right.sourceKey);
   });
   return candidates;
@@ -258,18 +263,6 @@ export async function ensureTaitoFeb5ExpressionSwap(): Promise<TaitoFeb5SwapResu
       assignmentId: assignment.id,
     };
   }
-  const questionIds: string[] = [];
-  for (const item of plan.keep) questionIds.push(item.questionId);
-  for (const item of plan.add)
-    questionIds.push(await materializeHardSatQuestion(item.bankId));
-  if (questionIds.length !== TAITO_FEB5_QUIZ_COUNT) {
-    return {
-      action: "blocked",
-      reason: "materialize-count",
-      questionCount: items.length,
-      assignmentId: assignment.id,
-    };
-  }
   const fingerprints = new Set<string>();
   for (const item of [...plan.keep, ...plan.add]) {
     const fingerprint = questionContentFingerprint(item);
@@ -282,6 +275,18 @@ export async function ensureTaitoFeb5ExpressionSwap(): Promise<TaitoFeb5SwapResu
       };
     }
     fingerprints.add(fingerprint);
+  }
+  const questionIds: string[] = [];
+  for (const item of plan.keep) questionIds.push(item.questionId);
+  for (const item of plan.add)
+    questionIds.push(await materializeHardSatQuestion(item.bankId));
+  if (questionIds.length !== TAITO_FEB5_QUIZ_COUNT) {
+    return {
+      action: "blocked",
+      reason: "materialize-count",
+      questionCount: items.length,
+      assignmentId: assignment.id,
+    };
   }
   await db.transaction(async (tx) => {
     await tx.execute(

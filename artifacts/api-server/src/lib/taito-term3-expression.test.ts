@@ -37,7 +37,9 @@ import {
   TAITO_FEB5_SESSION_ID,
   TAITO_TERM3_CLIENT_USER_ID,
   feb5QuizAlreadySwapped,
+  isHardExpressionCandidate,
   planTaitoFeb5ExpressionSwap,
+  skillFromPrompt,
   type Feb5QuizItem,
   type Feb5SwapCandidate,
 } from "./taito-feb5-expression-swap-plan.ts";
@@ -105,6 +107,7 @@ function candidate(
   skill: string,
   sourceKey: string,
   official: boolean,
+  examFamily = "sat",
 ): Feb5SwapCandidate {
   return {
     bankId: `bank-${sourceKey}`,
@@ -119,6 +122,7 @@ function candidate(
       { id: "d", text: "D" },
     ],
     official,
+    examFamily,
   };
 }
 
@@ -290,7 +294,7 @@ test("Term 3 originals are 20 hard Transitions and 20 Rhetorical Synthesis items
   assert.equal(planned.prework.length, 0);
 });
 
-test("Feb 5 swap stays on one unattempted 20-question quiz and prefers unused official hard items", () => {
+test("Feb 5 swap stays on one unattempted 20-question quiz and prefers Term 3 originals", () => {
   const before: Feb5QuizItem[] = [
     ...Array.from({ length: 8 }, (_, index) => quizItem(index, "Boundaries")),
     ...Array.from({ length: 9 }, (_, index) =>
@@ -344,7 +348,13 @@ test("Feb 5 swap stays on one unattempted 20-question quiz and prefers unused of
     planned.add.filter((item) => item.skill === "Rhetorical Synthesis").length,
     4,
   );
-  assert.equal(planned.add.filter((item) => item.official).length, 6);
+  assert.equal(planned.add.filter((item) => item.official).length, 0);
+  assert.equal(
+    planned.add.every((item) =>
+      item.sourceKey.startsWith("original-hard-taito-term3-rw-"),
+    ),
+    true,
+  );
   const after = planned.next.map((item, index) =>
     "questionId" in item ? item : quizItem(index, item.skill, item.sourceKey),
   );
@@ -389,4 +399,231 @@ test("Feb 5 swap stays on one unattempted 20-question quiz and prefers unused of
   assert.match(ensure, /session\.clientUserId !== TAITO_TERM3_CLIENT_USER_ID/);
   assert.match(ensure, /row\.id\.startsWith\(TAITO_FEB5_ASSIGNMENT_PREFIX\)/);
   assert.doesNotMatch(ensure, /michelle|sophia|neel/i);
+  const duplicateAt = ensure.indexOf("duplicate-content");
+  const materializeAt = ensure.indexOf("materializeHardSatQuestion");
+  assert.ok(duplicateAt >= 0 && materializeAt > duplicateAt);
+  assert.match(source, /examFamily/);
+  assert.match(planSource, /isSatExamFamily/);
+  assert.match(planSource, /psat/);
+});
+
+test("generic Reading and Writing labels and newline prompts still classify the Feb 5 quiz", () => {
+  assert.equal(
+    skillFromPrompt(
+      "Which choice completes the text so that it conforms\nto the conventions of Standard English?",
+      "Reading and Writing",
+    ),
+    "Standard English Conventions",
+  );
+  assert.equal(
+    skillFromPrompt(
+      "Which choice completes the text with the most\nlogical transition?",
+      "Reading and Writing",
+    ),
+    "Transitions",
+  );
+  assert.equal(
+    skillFromPrompt(
+      "Which choice most effectively uses relevant information from the\nnotes to accomplish this goal?",
+      "Reading and Writing",
+    ),
+    "Rhetorical Synthesis",
+  );
+  assert.equal(
+    skillFromPrompt(
+      "Which choice most logically completes\nthe text?",
+      "Reading and Writing",
+    ),
+    "Inferences",
+  );
+
+  const before: Feb5QuizItem[] = [
+    ...Array.from({ length: 8 }, (_, index) => ({
+      ...quizItem(index, "Reading and Writing", `sat-pt8-rw-m2-q${15 + index}`),
+      prompt:
+        "Which choice completes the text so that it conforms\nto the conventions of Standard English?",
+    })),
+    ...Array.from({ length: 9 }, (_, index) => ({
+      ...quizItem(
+        index + 8,
+        "Reading and Writing",
+        `sat-pt9-rw-m2-q${15 + index}`,
+      ),
+      prompt:
+        "Which choice completes the text so that it conforms\nto the conventions of Standard English?",
+    })),
+    ...Array.from({ length: 3 }, (_, index) => ({
+      ...quizItem(
+        index + 17,
+        "Reading and Writing",
+        `sat-pt10-rw-m2-q${15 + index}`,
+      ),
+      prompt: "Which choice most logically completes\nthe text?",
+    })),
+  ];
+  const originals = taitoTerm3ExpressionItems();
+  const candidates = originals.map((item) => ({
+    ...candidate(item.skill, item.sourceKey, false),
+    prompt: item.prompt,
+    stimulus: item.stimulus,
+    choices: item.choices,
+  }));
+  const planned = planTaitoFeb5ExpressionSwap({
+    attemptCount: 0,
+    items: before,
+    candidates,
+  });
+  assert.equal(planned.action, "replace");
+  if (planned.action !== "replace") return;
+  assert.equal(planned.next.length, 20);
+  assert.equal(planned.remove.length, 8);
+
+  const after: Feb5QuizItem[] = planned.next.map((item, index) =>
+    "questionId" in item
+      ? {
+          ...item,
+          skill: "Reading and Writing",
+          prompt: item.prompt,
+        }
+      : {
+          ...quizItem(index, "Reading and Writing", item.sourceKey),
+          prompt: item.prompt,
+          stimulus: item.stimulus,
+        },
+  );
+  assert.equal(feb5QuizAlreadySwapped(after), true);
+  const again = planTaitoFeb5ExpressionSwap({
+    attemptCount: 0,
+    items: after,
+    candidates,
+  });
+  assert.equal(again.action, "unchanged");
+  assert.equal(again.reason, "already-swapped");
+});
+
+test("Feb 5 candidates stay on SAT and skip PSAT plus practice tests 4 through 6", () => {
+  assert.equal(
+    isHardExpressionCandidate({
+      sourceKey: "psat_nmsqt_10-pt3-rw-m2-q29",
+      sourceKind: "official_extract",
+      examFamily: "psat",
+      practiceTestNumber: 3,
+      section: "rw",
+      module: 2,
+      questionNumber: 29,
+      skill: "Reading and Writing",
+      prompt:
+        "Which choice completes the text with the most\nlogical transition?",
+    }),
+    false,
+  );
+  assert.equal(
+    isHardExpressionCandidate({
+      sourceKey: "sat-pt4-rw-m2-q21",
+      sourceKind: "official_extract",
+      examFamily: "sat",
+      practiceTestNumber: 4,
+      section: "rw",
+      module: 2,
+      questionNumber: 21,
+      skill: "Reading and Writing",
+      prompt:
+        "Which choice completes the text with the most logical transition?",
+    }),
+    false,
+  );
+  assert.equal(
+    isHardExpressionCandidate({
+      sourceKey: "sat-pt8-rw-m2-q21",
+      sourceKind: "official_extract",
+      examFamily: "sat",
+      practiceTestNumber: 8,
+      section: "rw",
+      module: 2,
+      questionNumber: 21,
+      skill: "Reading and Writing",
+      prompt:
+        "Which choice completes the text with the most\nlogical transition?",
+    }),
+    true,
+  );
+  assert.equal(
+    isHardExpressionCandidate({
+      sourceKey: "original-hard-taito-term3-rw-15",
+      sourceKind: "original_hard",
+      examFamily: "sat",
+      section: "rw",
+      module: 2,
+      questionNumber: 15,
+      skill: "Transitions",
+      prompt:
+        "Which choice completes the text with the most logical transition?",
+    }),
+    true,
+  );
+
+  const before: Feb5QuizItem[] = [
+    ...Array.from({ length: 8 }, (_, index) => quizItem(index, "Boundaries")),
+    ...Array.from({ length: 9 }, (_, index) =>
+      quizItem(index + 8, "Form, Structure, and Sense"),
+    ),
+    ...Array.from({ length: 3 }, (_, index) =>
+      quizItem(index + 17, "Inferences"),
+    ),
+  ];
+  const planned = planTaitoFeb5ExpressionSwap({
+    attemptCount: 0,
+    items: before,
+    candidates: [
+      candidate("Transitions", "psat_nmsqt_10-pt3-rw-m2-q29", true, "psat"),
+      candidate("Rhetorical Synthesis", "psat-pt1-rw-m2-q22", true, "psat"),
+      candidate("Transitions", "sat-pt11-rw-m2-q21", true, "sat"),
+      candidate("Rhetorical Synthesis", "sat-pt10-rw-m2-q22", true, "sat"),
+    ],
+  });
+  assert.equal(planned.action, "blocked");
+  assert.equal(planned.reason, "expression-shortfall");
+});
+
+test("rewritten rw-35 and rw-36 are not Oct 30 noun-swaps", () => {
+  const items = taitoTerm3ExpressionItems();
+  const meadow = items.find(
+    (item) => item.sourceKey === "original-hard-taito-term3-rw-35",
+  );
+  const address = items.find(
+    (item) => item.sourceKey === "original-hard-taito-term3-rw-36",
+  );
+  assert.ok(meadow);
+  assert.ok(address);
+  assert.match(meadow.stimulus, /Millrace Meadow/);
+  assert.match(address.stimulus, /Helen Cho/);
+  assert.equal(
+    /finer scale|timber slip|springhouse|bleached|kelp canopy/i.test(
+      meadow.stimulus,
+    ),
+    false,
+  );
+  assert.equal(
+    /bleached|kelp canopy|shaded cove|deep ledge/i.test(address.stimulus),
+    false,
+  );
+  const oct30 = oct30HardRwItems()
+    .filter((item) => item.skill === "Rhetorical Synthesis")
+    .map((item) => item.stimulus)
+    .join("\n");
+  assert.equal(oct30.includes("Millrace Meadow"), false);
+  assert.equal(oct30.includes("Helen Cho"), false);
+});
+
+test("unchanged bank upserts skip updated_at rewrites", () => {
+  const service = readFileSync(
+    new URL("./sat-bank-service.ts", import.meta.url),
+    "utf8",
+  );
+  const upsert = service.slice(
+    service.indexOf("export async function upsertBankRecords"),
+    service.indexOf("function stableJson"),
+  );
+  assert.match(upsert, /bankRecordMatchesExisting/);
+  assert.match(upsert, /continue;/);
 });
